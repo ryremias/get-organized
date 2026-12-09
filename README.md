@@ -9,7 +9,7 @@ A calendar and ranked to-do list in one Claude artifact. Type or say what's comi
 - [x] Phase 1: core planner (Today / Week / ranked To-dos, quick add, work hours, drag to move/resize, overlap lanes, small-task stacks, cloud save, liturgical theme)
 - [x] Phase 2: completion celebrations (confetti, ink strike + stamp, sparkle & glow, day-cleared finale)
 - [x] Phase 3: Claude chat (brain dumps → cards with tap-chip questions → proposed times → approve; edits, completions and questions in plain words; dictation; activity pairing)
-- [ ] Phase 4: places & travel time
+- [x] Phase 4: places & travel time (saved places, Home start/end, auto travel blocks incl. leaving work mid-day and returning, Claude drive-time estimates, learned from logged trips, too-tight warnings, "leave at" banner)
 - [ ] Phase 5: overlap coach + morning summary card
 - [ ] Phase 5b: planning sessions & projects
 - [ ] Phase 6: energy check-ins
