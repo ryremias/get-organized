@@ -246,6 +246,8 @@ button{cursor:pointer}
   #side .list{padding:0 14px 20px}
   #side .lhead h2{font-size:22px}
   .toast{bottom:84px}
+  .sheet{align-items:center;padding:24px}
+  #sheetIn{border-radius:18px;max-height:100%;padding:20px}
   :root{--hp:60px}
 }
 @media (prefers-reduced-motion:reduce){.justdone .ttl::after{animation:none}}
@@ -405,7 +407,7 @@ async function connect(){
     const slow=setTimeout(()=>{if(!COLS.every(c=>loaded[c]))$('#sync').textContent='Cloud slow · using device copy'},10000);
     for(const col of COLS)base.collection(col).onSnapshot(snap=>{const was=loaded[col],cb=col==='meta'?cavKeys():null;
       for(const d of snap.docs){if(outbox[col+'/'+d.id])continue;const v=d.data(),cur=S[col][d.id];if(!cur||(v.updatedAt||0)>=(cur.updatedAt||0))S[col][d.id]=v}
-      if(!snap.metadata.fromCache)loaded[col]=true;if(COLS.every(c=>loaded[c]))clearTimeout(slow);persist();applyTheme();render();if(cb&&was)cavNew(cb);clearTimeout(checkMilestones.t);checkMilestones.t=setTimeout(checkMilestones,600)},
+      if(!snap.metadata.fromCache)loaded[col]=true;if(COLS.every(c=>loaded[c]))clearTimeout(slow);persist();applyTheme();render();if(cb&&was)cavNew(cb);if(col!=='projects')setTimeout(ensureHolyDays,800);clearTimeout(checkMilestones.t);checkMilestones.t=setTimeout(checkMilestones,600)},
       e=>{errMsg=e&&e.code==='revoked'?'Cloud disconnected':'';syncBadge()});
     flush()}catch(e){online=false;syncBadge()}}
 
@@ -867,7 +869,11 @@ function viewMore(){const p=prefs(),L=liturgy(today()),cs=cats();
   <p class="mono" style="margin:10px 0 0">Each check-off picks one at random. Bigger or more important items get bigger celebrations.${RM.matches?' Your device asks for reduced motion, so celebrations are turned down.':''}</p></div>
   <div class="card"><h3>Season colours</h3><p style="margin:0 0 10px">Today: <b>${esc(L.s)}</b>. ${esc(L.note)}</p>
   <label class="f">Theme<select id="p_th"><option value="auto" ${p.theme==='auto'?'selected':''}>Follow the liturgical calendar</option>${Object.entries(PAL).map(([k,v])=>`<option value="${k}" ${p.theme===k?'selected':''}>Always ${k==='lent'?'Lenten violet':k==='ink'?'plain ink (off)':v.n.toLowerCase()}</option>`).join('')}</select></label>
-  <div class="row" style="margin-top:10px"><button class="btn sm" data-season>Upcoming season changes</button></div></div>
+  <div class="row" style="margin-top:10px"><button class="btn sm" data-season>Upcoming season changes</button></div>
+  <h4>Holy Days of Obligation</h4><div class="seg"><button class="chip" data-hdtoggle aria-pressed="${p.holyDays!==false}">Add them to my calendar</button></div>
+  <label class="f" style="margin-top:10px">Ascension is kept on<select id="p_asc"><option value="sun" ${p.ascension!=='thu'?'selected':''}>Sunday (most US dioceses)</option><option value="thu" ${p.ascension==='thu'?'selected':''}>Thursday (Boston, Hartford, New York, Newark, Philadelphia, Omaha provinces)</option></select></label>
+  <p class="mono" style="margin:8px 0 0">US rules: Jan 1, Aug 15 and Nov 1 are not obligatory when they fall on a Saturday or Monday. Christmas and the Immaculate Conception always are (unless Dec 8 is a Sunday). Added as all-day events for the next year; delete any you don't want.</p>
+  ${(()=>{const u=items().filter(x=>x.hd&&x.date>=today()).sort((a,b)=>a.date<b.date?-1:1);return u.length?`<ul class="legend" style="margin-top:8px">${u.map(x=>`<li><span class="sw" style="background:var(--acc)"></span><span><b>${esc(short(x.date))}</b> · ${esc(x.title.split(' · ')[0])}</span></li>`).join('')}</ul>`:''})()}</div>
   <div class="card"><h3>Category stickers</h3>${cs.map(c=>`<div class="catrow"><input type="color" value="${esc(c.c)}" data-catc="${esc(c.id)}" aria-label="Colour for ${esc(c.n)}"><input type="text" value="${esc(c.n)}" data-catn="${esc(c.id)}" aria-label="Category name"><button class="btn sm ghost bad" data-catdel="${esc(c.id)}">Remove</button></div>`).join('')}
   <div class="row" style="margin-top:10px"><button class="btn sm" data-catadd>Add category</button></div></div>
   ${cavCard()}
@@ -960,6 +966,22 @@ function seasonSheet(){const out=[];let prev=liturgy(today());out.push({d:today(
   openSheet(`<div class="shd"><h2>${esc(out[0].s)}</h2><button class="btn sm ghost" data-close>Close</button></div><p style="margin:0">${esc(out[0].note)}</p>
   <h3 style="font:650 17px var(--disp);margin:6px 0 0">Coming colour changes</h3><ul class="legend">${out.slice(1).map(o=>`<li><span class="sw" style="background:${PAL[o.c].a}"></span><span><b>${esc(short(o.d))}</b> · ${esc(o.s)} · ${esc(PAL[o.c].n)}</span></li>`).join('')}</ul>`);
   $('#sheetIn [data-close]').onclick=closeSheet}
+
+/* ---------- holy days of obligation (USA) ---------- */
+function holyDays(y){const asc=prefs().ascension||'sun',E=easter(y),ad=(m,d)=>`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`,out=[];
+  const lifted=d=>{const w=dow(d);return w===6||w===1};
+  if(!lifted(ad(1,1)))out.push([ad(1,1),'Mary, Mother of God']);
+  out.push([addD(E,asc==='thu'?39:42),'Ascension of the Lord']);
+  if(!lifted(ad(8,15)))out.push([ad(8,15),'Assumption of Mary']);
+  if(!lifted(ad(11,1)))out.push([ad(11,1),'All Saints']);
+  if(dow(ad(12,8))!==0)out.push([ad(12,8),'Immaculate Conception']);
+  out.push([ad(12,25),'Christmas']);return out}
+function ensureHolyDays(){if(prefs().holyDays===false)return;if(base?!(loaded.items&&loaded.meta):online!==false)return;const t=today(),end=addD(t,400),y=+t.slice(0,4);
+  const fc=cats().some(c=>c.id==='faith')?'faith':'';let n=0;
+  for(const yy of [y,y+1])for(const [d,name] of holyDays(yy)){if(d<t||d>end)continue;const id='hd-'+d,ex=S.items[id];if(ex&&!(ex.deleted&&ex.ascMoved))continue;
+    put('items',id,{kind:'event',title:`${name} · Holy Day`,date:d,start:null,end:null,allDay:true,category:fc,attention:'focus',notes:'Holy Day of Obligation: Mass is required today. Add the Mass time you plan to attend.',status:'open',repeat:{freq:'none'},hd:true,createdAt:Date.now(),source:'auto'},true);n++}
+  if(n)render()}
+function holyDaysOff(){const t=today();for(const x of items())if(x.hd&&x.date>=t&&!isDone(x,x.date))put('items',x.id,{...S.items[x.id],deleted:true},true);render()}
 
 /* ---------- projects ---------- */
 const BLOCKS=[['steps','Steps'],['rotation','Rotation'],['target','Target'],['habits','Habits'],['notes','Notes']],BL=Object.fromEntries(BLOCKS);
@@ -1252,11 +1274,13 @@ document.addEventListener('click',e=>{
     if(D.habadd!==undefined){openEditor(null,{kind:'task',projectId:pid,repeat:{freq:'daily'},effort:'XS',category:pj.category||'',date:today()});return}
     if(D.msdel){const g=pj.target||{};putP(pid,{...pj,target:{...g,milestones:(g.milestones||[]).filter(m=>String(m.v)!==D.msdel)}});return}
     if(D.tgdel){const g=pj.target||{};putP(pid,{...pj,target:{...g,entries:(g.entries||[]).filter(q=>q.date!==D.tgdel)}});return}}
+  if(D.hdtoggle!==undefined){const p=prefs(),on=p.holyDays===false;put('meta','prefs',{...p,holyDays:on},true);if(on)ensureHolyDays();else holyDaysOff();toast(on?'Holy Days of Obligation added':'Removed upcoming Holy Days');render();return}
   if(D.export!==undefined){const txt=JSON.stringify({items:S.items,meta:S.meta},null,1);navigator.clipboard?.writeText(txt).then(()=>toast('Copied your data')).catch(()=>toast('Copy was blocked by the browser'));return}
 });
 document.addEventListener('change',e=>{const t=e.target,p=prefs();
   if(t.id==='p_vs')put('meta','prefs',{...p,viewStart:+t.value});if(t.id==='p_ve')put('meta','prefs',{...p,viewEnd:+t.value});if(t.id==='p_sn')put('meta','prefs',{...p,snap:+t.value});
   if(t.id==='p_th'){put('meta','prefs',{...p,theme:t.value},true);applyTheme();render(true)}
+  if(t.id==='p_asc'){put('meta','prefs',{...p,ascension:t.value},true);const t0=today();for(const x of items())if(x.hd&&x.date>=t0&&/^Ascension/.test(x.title)&&!isDone(x,x.date))put('items',x.id,{...S.items[x.id],deleted:true,ascMoved:true},true);ensureHolyDays();render()}
   if(t.id==='p_buf')put('meta','prefs',{...p,travelBuffer:+t.value});
   if(t.dataset.home)put('meta','prefs',{...p,homeId:t.dataset.home});
   if(t.dataset.pln||t.dataset.pla){const k=t.dataset.pln||t.dataset.pla;put('meta','places',{list:places().map(q=>q.id===k?{...q,[t.dataset.pln?'name':'address']:t.value.trim()}:q)})}
@@ -1293,7 +1317,7 @@ document.addEventListener('drop',e=>{const col=e.target.closest&&e.target.closes
   const hp=col.offsetHeight/24,m=(e.clientY-col.getBoundingClientRect().top)/hp*60,dur=x.start&&x.end?durM(x):EFF[x.effort||'S'],sn=dur<30?5:prefs().snap,s=Math.max(0,Math.min(1440-dur,Math.floor(m/sn)*sn)),prev={...x};
   put('items',id,{...x,date:col.dataset.date,start:toT(s),end:toT(s+dur)});toast(`Scheduled ${x.title} · ${fmtT(toT(s))}`,()=>put('items',id,prev))});
 
-applyTheme();render();connect();
+applyTheme();render();connect();setTimeout(ensureHolyDays,1500);setInterval(ensureHolyDays,36e5);
 }
 </script>
 </body>
