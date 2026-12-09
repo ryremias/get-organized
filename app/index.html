@@ -41,6 +41,11 @@ button{cursor:pointer}
 .tabs button[aria-current=page]{color:var(--accD)}
 .tabs svg{width:22px;height:22px}
 #qa{flex:none;display:flex;gap:8px;padding:8px 12px;background:var(--card2);border-top:1px solid var(--line)}
+#qa .qabtn{display:none;flex:1;align-items:center;gap:10px;min-height:46px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 14px;font-size:16px;color:var(--ink2,#6b5d52);text-align:left;cursor:text}
+#qa .qabtn svg{width:20px;height:20px;color:var(--acc);flex:none}
+#qa .qabtn:hover{border-color:var(--acc)}
+#qa.ai{display:flex!important;grid-column:1/-1;width:100%;box-sizing:border-box;min-width:0}#qa .qabtn{width:100%;min-width:0}#qa .qabtn span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#qa.ai .qabtn{display:flex}#qa.ai input,#qa.ai button[type=submit],#qa.ai #qaAI{display:none}
 #qa input{flex:1;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px;font-size:16px}
 .btn{min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 14px;font-weight:600}
 .btn.pri{background:var(--acc);color:var(--accI);border-color:transparent}
@@ -297,7 +302,7 @@ h4{font:650 15px var(--disp);margin:14px 0 6px}
 <div class="body">
 <section id="view"><p class="empty">Opening your planner…</p></section>
 <aside id="sidecol">
-<form id="qa" autocomplete="off"><input id="qaIn" enterkeyhint="done" placeholder="Add: cut nails tonight 8pm, dentist Thu 2-3pm…" aria-label="Quick add"><button class="btn ai hide" type="button" id="qaAI" aria-label="Plan with Claude" title="Plan with Claude"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.6L12 16l-1.8-5.4L4.5 9l5.7-1.4zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9zM5 15l.7 1.8 1.8.7-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg></button><button class="btn pri" type="submit">Add</button></form>
+<form id="qa" autocomplete="off"><button type="button" id="qaBtn" class="qabtn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.6L12 16l-1.8-5.4L4.5 9l5.7-1.4zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9zM5 15l.7 1.8 1.8.7-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>Tell Claude what to add, plan or change…</span></button><input id="qaIn" enterkeyhint="done" placeholder="Add: cut nails tonight 8pm, dentist Thu 2-3pm…" aria-label="Quick add"><button class="btn ai hide" type="button" id="qaAI" aria-label="Plan with Claude" title="Plan with Claude"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.6L12 16l-1.8-5.4L4.5 9l5.7-1.4zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9zM5 15l.7 1.8 1.8.7-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg></button><button class="btn pri" type="submit">Add</button></form>
 <div id="side"></div>
 </aside>
 </div>
@@ -403,7 +408,7 @@ setInterval(()=>{if(Object.keys(outbox).length)flush()},15000);
 addEventListener('online',flush);
 async function connect(){
   try{const C=window.claude;if(!C||!C.use){online=false;syncBadge();return}
-    C.use('sample').then(x=>{sample=x;$('#qaAI').classList.toggle('hide',!x);render()}).catch(()=>{});
+    C.use('sample').then(x=>{sample=x;$('#qaAI').classList.toggle('hide',!x);$('#qa').classList.toggle('ai',!!x);render()}).catch(()=>{});
     C.use('dictation').then(d=>{dict=d;if(d)wireDict()}).catch(()=>{});
     C.use('mcp').then(m=>{mcp=m;cavOK=m?true:false;if(m)m.listTools(CCR).then(r=>{const sv=(r&&r.servers||[]).find(q=>q.server===CCR);cavOK=!!(sv&&(sv.tools||[]).some(q=>q.name==='fire_trigger'));render()}).catch(()=>{});render()}).catch(()=>{cavOK=false});
     db=await C.use('db');const user=await C.use('user');const id=user?await user.id():null;
@@ -744,14 +749,14 @@ function renderChat(){if(!ui.chatOpen)return;const box=$('#msgs');if(!box)return
   if(li<0){f.innerHTML='';f.classList.add('hide')}else{const cs=m[li].cards.filter(c=>c.st==='pending'),untimed=cs.filter(c=>c.k==='add'&&!c.d.start&&!c.d.allDay&&!c.noslot),nq=cs.filter(c=>c.k==='add'&&(c.need||[]).some(n=>n!=='when')).length;
     f.classList.remove('hide');f.innerHTML=`<span class="mono">${untimed.length?`${untimed.length} item${untimed.length>1?'s':''} still need${untimed.length>1?'':'s'} a time.`:'Everything has a time.'}${nq?' Tap the ? rows to answer.':''}</span>${untimed.length?`<button class="btn pri" data-pfind="${li}">Find times</button>`:''}<button class="btn ${untimed.length?'':'pri'}" data-papply="${li}">${untimed.length?'Add anyway':'Add all'} (${cs.length})</button>`}
   box.scrollTop=box.scrollHeight}
-function openChat(prefill){ui.chatOpen=true;openSheet(`<div class="shd"><h2>Plan with Claude</h2><button class="btn sm ghost" data-clear title="Clear conversation">Clear</button><button class="btn sm ghost" data-close>Close</button></div>
+function openChat(prefill,focus){ui.chatOpen=true;openSheet(`<div class="shd"><h2>Plan with Claude</h2><button class="btn sm ghost" data-clear title="Clear conversation">Clear</button><button class="btn sm ghost" data-close>Close</button></div>
   <div id="msgs" aria-live="polite"></div><div id="pfoot" class="pfoot hide"></div>
   <form class="composer" id="chatF"><textarea id="chatIn" rows="2" enterkeyhint="send" placeholder="Brain dump, an edit, or a question…"></textarea>${dict?'<button type="button" class="btn ai" id="mic" aria-label="Speak">'+MIC+'</button>':''}<button class="btn pri" type="submit">Send</button></form>`,true);
   ui.chatOpen=true;renderChat();const ta=$('#chatIn');
   $('#chatF').addEventListener('submit',e=>{e.preventDefault();const v=ta.value;ta.value='';sendChat(v)});
   ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&wide()){e.preventDefault();$('#chatF').requestSubmit()}});
   ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(140,ta.scrollHeight)+'px'});
-  if(prefill)sendChat(prefill);else if(wide())ta.focus()}
+  if(prefill)sendChat(prefill);else if(wide()||focus)ta.focus()}
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 function wireDict(){dict.onFinal(({text})=>{const t=$('#chatIn')||$('#qaIn');if(t){t.value=(t.value?t.value+' ':'')+text;t.dispatchEvent(new Event('input'))}});dict.onState(({state})=>{const b=$('#mic');if(b)b.setAttribute('aria-pressed',state==='listening'),b.style.background=state==='listening'?'var(--acc)':'',b.style.color=state==='listening'?'var(--accI)':''})}
 function setCard(mi,ci,fn,recheck){const m=JSON.parse(JSON.stringify(chatMsgs()));const c=m[mi]?.cards?.[ci];if(!c)return;fn(c);if(recheck)validateCards(m[mi].cards);saveChat(m);renderChat()}
@@ -823,6 +828,7 @@ $('#sheetIn').addEventListener('input',e=>{const t=e.target;if(t.dataset.lowhyt)
 $('#sheetIn').addEventListener('change',e=>{const t=e.target;if(t.dataset.pplace&&t.value.trim()){const [mi,ci]=t.dataset.pplace.split(':').map(Number),v=t.value.trim().slice(0,60),pl=placeByName(v);setCard(mi,ci,c=>{c.placeRec=false;delete c.d.placeId;delete c.d.newPlace;if(pl)c.d.placeId=pl.id;else c.d.newPlace=v;c.need=(c.need||[]).filter(n=>n!=='place')},true);return}
   if(!t.dataset.pdate||!t.value)return;const [mi,ci]=t.dataset.pdate.split(':').map(Number);
   setCard(mi,ci,c=>{if(t.dataset.f==='due')c.d.due=t.value;else{c.when='date';c.d.date=t.value;if(c.placed){c.d.start=c.d.end=null;c.placed=false}}c.need=(c.need||[]).filter(n=>n!==t.dataset.f)})});
+$('#qaBtn').addEventListener('click',()=>openChat(null,true));
 $('#qaAI').addEventListener('click',()=>{const i=$('#qaIn'),v=i.value.trim();i.value='';openChat(v||null)});
 
 
@@ -920,7 +926,7 @@ function viewToday(){const d=ui.date,hp=parseInt(getComputedStyle(document.docum
   return `<div class="datebar"><button class="nav" data-dshift="-1" aria-label="Previous day">‹</button><h2>${d===t?'Today':d===addD(t,1)?'Tomorrow':d===addD(t,-1)?'Yesterday':wdS(d)}<small>${nice(d)} · ${esc(L.s)}${os.length?` · ${n} of ${os.length} done`:''}</small></h2>${d!==t?'<button class="btn sm" data-dtoday>Today</button>':'<button class="btn sm" data-morning>Check-in</button>'}<button class="nav" data-dshift="1" aria-label="Next day">›</button></div>
   ${d===t&&items().length?morningBar():''}${d===t?upNext():''}${dayChips(d)}${d===t?cavLine():''}${!items().length?emptyHint():''}
   <div class="scroller" id="scr" data-k="day${d}"><div class="tl">${hoursHtml(hp)}<div class="cols" style="grid-template-columns:minmax(0,1fr)">${colHtml(d,hp)}</div></div></div>`}
-function emptyHint(){return `<div class="card" style="margin:0 16px 10px"><h3>Your planner is empty</h3><p style="margin:0 0 10px">Type anything in the add bar, like <i>cut nails tonight 8pm</i> or <i>finish budget by Friday !!</i>. Start with your work hours so the planner knows your day.</p><div class="row"><button class="btn sm pri" data-work>Add work hours</button><button class="btn sm" data-new>New event or to-do</button>${sample?'<button class="btn sm" data-chat>Brain dump with Claude</button>':''}</div></div>`}
+function emptyHint(){return `<div class="card" style="margin:0 16px 10px"><h3>Your planner is empty</h3><p style="margin:0 0 10px">Tap the Claude bar at the bottom and type anything, like <i>cut nails tonight 8pm</i> or <i>finish budget by Friday !!</i>. Start with your work hours so the planner knows your day.</p><div class="row"><button class="btn sm pri" data-work>Add work hours</button><button class="btn sm" data-new>New event or to-do</button>${sample?'<button class="btn sm" data-chat>Brain dump with Claude</button>':''}</div></div>`}
 function viewWeek(){const w=ui.wk,days=Array.from({length:7},(_,i)=>addD(w,i)),hp=Math.round((parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hp'))||56)*.78),t=today();
   const end=days[6],lbl=pd(w).getMonth()===pd(end).getMonth()?`${pd(w).toLocaleDateString(undefined,{month:'long'})} ${pd(w).getDate()}–${pd(end).getDate()}`:`${short(w)} – ${short(end)}`;
   const ads=days.map(d=>occ(d).filter(o=>o.x.allDay||o.s==null||(isSpan(o.x)&&o.x.attention==='background')).sort((a,b)=>(isSpan(b.x)?1:0)-(isSpan(a.x)?1:0)||(b.x.attention==='background')-(a.x.attention==='background')));const hasAd=ads.some(a=>a.length);
@@ -944,7 +950,7 @@ function todoList(compact){const mode=ui.sort,ts=sortedTasks(mode),un=ts.filter(
   const seg=[['rank','Ranked'],['due','By due date'],['quick','Quick wins']].map(([k,l])=>`<button class="chip" data-sort="${k}" aria-pressed="${mode===k}">${l}</button>`).join('');
   return `<div class="lhead"><h2>To-dos</h2><button class="btn sm" data-new="task">New</button></div><div class="strip">${seg}</div>
   <div class="list">${un.length&&mode!=='quick'?`<div class="sec">Needs a time <span>${un.length}</span></div>${un.map(x=>taskRow(x,compact)).join('')}<div class="sec">Ranked</div>`:''}
-  ${ts.filter(x=>mode==='quick'||(x.date&&x.start)||!un.length).filter(x=>!un.includes(x)||mode==='quick').map(x=>taskRow(x,compact)).join('')||(un.length?'':`<div class="empty"><b>Nothing to do. Nice.</b>Add a to-do in the bar at the bottom.</div>`)}
+  ${ts.filter(x=>mode==='quick'||(x.date&&x.start)||!un.length).filter(x=>!un.includes(x)||mode==='quick').map(x=>taskRow(x,compact)).join('')||(un.length?'':`<div class="empty"><b>Nothing to do. Nice.</b>Tell Claude in the bar at the bottom.</div>`)}
   ${doneT.length?`<div class="sec">Crossed off <span>last 2 days</span></div>${doneT.map(x=>taskRow(x,compact)).join('')}`:''}</div>`}
 function viewMore(){const p=prefs(),L=liturgy(today()),cs=cats();
   const hrOpts=(sel,a,b)=>Array.from({length:b-a+1},(_,i)=>a+i).map(h=>`<option value="${h}" ${h===sel?'selected':''}>${hourLbl(h)}</option>`).join('');
