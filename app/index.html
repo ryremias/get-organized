@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Get Organized</title>
-<meta name="claude:search" content="Get Organized is a paper-planner style calendar and ranked to-do list in one. You add events and to-dos by typing a quick line, see your day hour by hour or your week, and check things off with a strike-through and a confetti, ink stamp or sparkle celebration. Accent colours follow the Catholic liturgical seasons, violet in Advent and Lent, green in Ordinary Time, white and gold at Christmas and Easter. A day planner, agenda, time-blocking calendar and priority task list.">
+<meta name="claude:search" content="Get Organized is a paper-planner style calendar and ranked to-do list in one. You add events and to-dos by typing a quick line or a long brain dump that Claude sorts into items with quick tap questions, see your day hour by hour or your week, and check things off with a strike-through and a confetti, ink stamp or sparkle celebration. Accent colours follow the Catholic liturgical seasons, violet in Advent and Lent, green in Ordinary Time, white and gold at Christmas and Easter. A day planner, agenda, time-blocking calendar and priority task list.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Instrument+Sans:wght@400;500;600&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -168,6 +168,35 @@ button{cursor:pointer}
 .catrow input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:2px}
 .mono{font-size:13px;color:var(--mute)}
 .morewrap{flex:1;overflow-y:auto;padding:12px 16px 32px;max-width:760px;width:100%;margin:0 auto}
+#sheetIn.full{height:92%;max-height:92%;display:flex;flex-direction:column;gap:10px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.ai{width:44px;min-height:44px;padding:0;display:grid;place-items:center;flex:none}
+.ai svg{width:22px;height:22px}
+#msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:2px}
+.msg{max-width:88%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;line-height:1.45;font-size:15px}
+.msg.u{align-self:flex-end;background:var(--acc);color:var(--accI);border-bottom-right-radius:4px}
+.msg.c{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.busy{color:var(--mute);font-style:italic}
+.pcs{display:grid;gap:8px;align-self:stretch}
+.pc{background:var(--card);border:1px solid var(--line);border-left:5px solid light-dark(color-mix(in oklab,var(--c) 60%,#6c5c48),var(--c));border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.pc.dropped{opacity:.45}.pc.dropped .pt{text-decoration:line-through}
+.pc.done{opacity:.7}
+.pc .pt{font-weight:600;font-size:16px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.pc .pw{font-size:14px;color:var(--mute)}
+.pc .pw b{color:var(--accD)}
+.pc .prow{display:grid;grid-template-columns:7em minmax(0,1fr);gap:6px;align-items:center;font-size:13px;color:var(--mute)}
+.pc .prow.need>span:first-child{color:var(--accD);font-weight:700}
+.pc .prow .seg{gap:4px}
+.pc .prow .chip{min-height:30px;padding:2px 9px;font-size:13px}
+.pc .prow input[type=date]{min-height:30px;width:9.5em;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:2px 6px;font-size:14px}
+.pc .pb{display:flex;gap:2px;justify-content:flex-end;margin:-4px -6px -6px 0}
+.pc .pb .btn{min-height:32px;padding:2px 8px;font-size:13px;color:var(--mute)}
+@media (min-width:900px){#sheetIn.full{width:min(680px,100%)}}
+.pfoot{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pfoot .mono{flex:1}
+.composer{display:flex;gap:8px;align-items:flex-end}
+.composer textarea{flex:1;min-height:44px;max-height:140px;resize:none;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 12px;font-size:16px}
+.sugg{display:flex;flex-wrap:wrap;gap:6px}
+.sugg .chip{text-align:left;white-space:normal}
 @media (min-width:900px){
   .ttabs{display:flex}.tabs{display:none}
   .body{grid-template-columns:minmax(0,1fr) 360px}
@@ -194,7 +223,7 @@ button{cursor:pointer}
 <div class="body">
 <section id="view"><p class="empty">Opening your planner…</p></section>
 <aside id="sidecol">
-<form id="qa" autocomplete="off"><input id="qaIn" enterkeyhint="done" placeholder="Add: cut nails tonight 8pm, dentist Thu 2-3pm…" aria-label="Quick add"><button class="btn pri" type="submit">Add</button></form>
+<form id="qa" autocomplete="off"><input id="qaIn" enterkeyhint="done" placeholder="Add: cut nails tonight 8pm, dentist Thu 2-3pm…" aria-label="Quick add"><button class="btn ai hide" type="button" id="qaAI" aria-label="Plan with Claude" title="Plan with Claude"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.6L12 16l-1.8-5.4L4.5 9l5.7-1.4zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9zM5 15l.7 1.8 1.8.7-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg></button><button class="btn pri" type="submit">Add</button></form>
 <div id="side"></div>
 </aside>
 </div>
@@ -278,7 +307,7 @@ function applyTheme(){
 /* ---------- store: local cache + outbox + cloud ---------- */
 const COLS=['items','meta'];
 const S={items:{},meta:{}};
-let outbox={},inflight=new Set(),db=null,base=null,loaded={},online=null,errMsg='';
+let sample=null,dict=null,outbox={},inflight=new Set(),db=null,base=null,loaded={},online=null,errMsg='';
 try{const c=JSON.parse(localStorage.getItem('go.cache')||'null');if(c)for(const k of COLS)S[k]=c[k]||{}}catch(e){}
 try{outbox=JSON.parse(localStorage.getItem('go.outbox')||'{}')}catch(e){}
 let cacheT=null;
@@ -298,6 +327,8 @@ setInterval(()=>{if(Object.keys(outbox).length)flush()},15000);
 addEventListener('online',flush);
 async function connect(){
   try{const C=window.claude;if(!C||!C.use){online=false;syncBadge();return}
+    C.use('sample').then(x=>{sample=x;$('#qaAI').classList.toggle('hide',!x);render()}).catch(()=>{});
+    C.use('dictation').then(d=>{dict=d;if(d)wireDict()}).catch(()=>{});
     db=await C.use('db');const user=await C.use('user');const id=user?await user.id():null;
     if(!db||!id){online=false;db=null;syncBadge();return}
     try{const o=localStorage.getItem('go.owner');if(o&&o!==id){for(const c of COLS)S[c]={};outbox={};persist()}localStorage.setItem('go.owner',id)}catch(e){}
@@ -379,14 +410,14 @@ function parseQuick(raw){let t=' '+raw.trim()+' ',date=null,due=null,start=null,
   return {title:title||raw.trim(),kind,date,start:start!=null?toT(start):null,end:end!=null?toT(end):null,due,importance:imp,effort:eff}}
 
 /* ---------- auto place ---------- */
-function autoPlace(x){const p=prefs(),dm=x.start&&x.end?durM(x):EFF[x.effort||'S'],limit=x.due&&x.due>=today()?x.due:addD(today(),13);
-  for(let d=today();d<=addD(today(),20);d=addD(d,1)){
-    const os=timed(d).filter(o=>o.x.id!==x.id&&o.x.attention!=='background'&&o.x.attention!=='passive');
+function autoPlace(x,opt={}){const p=prefs(),dm=x.start&&x.end?durM(x):EFF[x.effort||'S'],from=opt.from&&opt.from>today()?opt.from:today(),to=opt.to||addD(today(),20),limit=x.due&&x.due>=from?x.due:addD(from,13);
+  for(let d=from;d<=to;d=addD(d,1)){
+    const os=[...timed(d).filter(o=>o.x.id!==x.id&&o.x.attention!=='background'&&o.x.attention!=='passive'),...(opt.extra||[]).filter(q=>q.date===d).map(q=>({s:q.s,e:q.e,x:{kind:q.small?'task':'event',attention:'focus'}}))];
     let a=p.viewStart*60;if(d===today())a=Math.max(a,Math.ceil((nowM()+10)/60)*60);const b=p.viewEnd*60;
     if(dm<30){const sm=os.filter(o=>o.x.kind==='task'&&o.e-o.s<30);for(const o of sm){const h=Math.floor(o.s/60)*60;if(h<a)continue;const inH=sm.filter(q=>q.s>=h&&q.s<h+60);const last=Math.max(...inH.map(q=>q.e));if(last+dm<=h+60)return {date:d,start:toT(last),end:toT(last+dm)}}}
     const step=dm<30?60:Math.min(60,p.snap);
-    for(let s=a;s+Math.min(dm,60)<=b;s+=step){const e=s+dm;if(!os.some(o=>o.s<e&&s<o.e&&!(dm<30&&o.x.kind==='task'&&o.e-o.s<30)))return {date:d,start:toT(s),end:toT(e)}}
-    if(d>=limit&&d>addD(today(),2))break}
+    for(let s=a;s+Math.min(dm,(b-a))<=b;s+=step){const e=s+dm;if(!os.some(o=>o.s<e&&s<o.e&&!(dm<30&&o.x.kind==='task'&&o.e-o.s<30)))return {date:d,start:toT(s),end:toT(e)}}
+    if(!opt.to&&d>=limit&&d>addD(from,2))break}
   return null}
 
 /* ---------- celebrations ---------- */
@@ -430,17 +461,142 @@ function toggleDone(id,d,el){const x=S.items[id];if(!x)return;const prev=JSON.pa
 function remove(id){const x=S.items[id];if(!x)return;const prev={...x};put('items',id,{...x,deleted:true});toast('Deleted '+x.title,()=>put('items',id,{...prev,deleted:false}))}
 function schedule(id){const x=S.items[id];if(!x)return;const prev={...x},p=autoPlace({...x,id});if(!p){toast('No free slot found in the next 3 weeks.');return}
   put('items',id,{...x,...p});toast(`Scheduled ${short(p.date)} at ${fmtT(p.start)}`,()=>put('items',id,prev))}
-function quickAdd(text){text=String(text||'').trim();if(!text)return;const q=parseQuick(text),id=uid();
+function quickAdd(text){text=String(text||'').trim();if(!text)return;
+  if(sample&&(text.length>70||/\n/.test(text)||(text.match(/,|;| and | then |\. /g)||[]).length>=2)){openChat(text);return}const q=parseQuick(text),id=uid();
   const it={kind:q.kind,title:q.title,date:q.date,start:q.start,end:q.end,due:q.due,importance:q.importance||(q.kind==='task'?3:null),effort:q.kind==='task'?(q.effort||'S'):null,attention:/\b(audiobook|audio book|podcast|music|listen)/i.test(text)?'passive':'focus',category:'',status:'open',createdAt:Date.now(),repeat:{freq:'none'}};
   put('items',id,it);
   toast(q.start?`Added ${q.title} · ${short(q.date)} ${fmtT(q.start)}`:`Added ${q.title} to To-dos · needs a time`,null,{label:'Edit',fn:()=>openEditor(id)})}
 
+
+/* ---------- Claude chat ---------- */
+const chatMsgs=()=>(S.meta.chat?.msgs||[]);
+const saveChat=m=>put('meta','chat',{msgs:m.slice(-30).map((x,i,a)=>i<a.length-6?{...x,cards:undefined}:x)},true);
+const RE_D=/^\d{4}-\d{2}-\d{2}$/,RE_T=/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+function ctxData(){const t=today(),days=[];for(let i=-1;i<=7;i++){const d=addD(t,i);for(const o of occ(d))days.push({id:o.x.id,title:o.x.title,kind:o.x.kind,date:d,start:o.x.start||null,end:o.x.end||null,allDay:!!o.x.allDay,attention:o.x.attention,done:o.done,repeats:repeats(o.x)?o.x.repeat.freq:undefined,category:o.x.category||undefined})}
+  return {now:{date:t,weekday:pd(t).toLocaleDateString('en-US',{weekday:'long'}),time:toT(nowM())},season:liturgy(t).s,dayWindow:`${prefs().viewStart}:00-${prefs().viewEnd}:00`,
+    categories:cats().map(c=>({id:c.id,name:c.n})),calendar:days.slice(0,160),
+    openTasks:sortedTasks('rank').slice(0,40).map(x=>({id:x.id,title:x.title,importance:x.importance,effort:x.effort,due:x.due||null,date:x.date||null,start:x.start||null,score:score(x).v}))}}
+const SYS=`You are the planning assistant inside "Get Organized", a paper-planner style calendar and ranked to-do app for one person.
+How this person plans: they book time by the hour; EVERY to-do goes on the calendar, even 5-minute ones (small ones are stacked inside an hour block); they love crossing things off; weeks start Monday.
+Answer ONLY with one JSON object, no markdown:
+{"reply": string, "actions": [action, ...]}
+"reply": 1-3 short, warm, plain sentences. No emoji, no bold.
+Actions:
+- {"type":"add","kind":"event"|"task","title":string,"date":"YYYY-MM-DD"|null,"start":"HH:MM"|null,"end":"HH:MM"|null,"allDay":bool,"category":categoryId|"","attention":"focus"|"background"|"passive","importance":1-5|null,"effort":"XS"|"S"|"M"|"L"|"XL"|null,"due":"YYYY-MM-DD"|null,"repeat":{"freq":"none"|"daily"|"weekdays"|"weekly","days":[0-6, Sunday=0]},"notes":string,"need":[...],"pairWith":index|null}
+- {"type":"update","id":existingId,"changes":{any add fields},"summary":"what changes, e.g. Dentist → Thu 3-4pm"}
+- {"type":"complete","id":existingId,"date":"YYYY-MM-DD"}
+- {"type":"delete","id":existingId,"summary":string}
+Rules:
+- Split brain dumps into one add per item. Short clear titles in sentence case ("Call insurance").
+- event = fixed appointment or set-time thing (therapy, dentist, dinner with friends, work shift). task = something they need to do.
+- Never invent dates or times. Fill date/start only when said or clearly implied ("tonight" = today evening, "Thursday" = the next Thursday). If start is given without end: events last 60 min; tasks last their effort.
+- Effort: XS ~15m, S ~1h, M ~2-3h, L ~half day, XL multi-day. Estimate it when obvious (cut nails = XS, deep clean garage = L).
+- "need" lists what is missing and matters for ranking and scheduling, so the app can ask with tap chips: "importance" (task, not stated or obvious), "effort" (task, not obvious), "due" (only if it sounds deadline-driven but no date was given), "when" (no date/time given). Put a best guess in the field anyway when you can.
+- attention: "passive" for audiobooks, podcasts, music, phone calls done while doing something else; "background" for work hours, shifts, waiting rooms, laundry cycles; otherwise "focus".
+- pairWith: when one item is meant to happen during another in this same reply ("listen to my audiobook while doing yard work"), set pairWith on the passive one to the 0-based index of the other action in your actions list. The app schedules them at the same time.
+- importance words: urgent/asap/critical = 5, important/must = 4.
+- Pick a category id from the list when one clearly fits, else "".
+- For edits ("move dentist to 3", "I'm running 20 min late", "push the rest of today back an hour") return update actions for the matching existing ids. For "done"/"finished" return complete. Never touch an item you weren't asked about.
+- For questions ("what should I do next?", "what's due this week?", "how full is Thursday?") answer in reply from the data, with times, and return no actions. "What next" = highest-scoring open task that fits now, or the next scheduled block.
+- Use only the data given. If something is ambiguous, make a sensible proposal and say so in reply; the person approves everything before it is saved.`;
+function cleanAdd(a){const o={kind:a.kind==='event'?'event':'task',title:String(a.title||'').slice(0,120).trim(),date:RE_D.test(a.date||'')?a.date:null,start:RE_T.test(a.start||'')?a.start:null,end:RE_T.test(a.end||'')?a.end:null,allDay:!!a.allDay,
+  category:cats().some(c=>c.id===a.category)?a.category:'',attention:['focus','background','passive'].includes(a.attention)?a.attention:'focus',importance:a.importance>=1&&a.importance<=5?Math.round(a.importance):null,effort:EFF[a.effort]?a.effort:null,due:RE_D.test(a.due||'')?a.due:null,notes:String(a.notes||'').slice(0,500)};
+  const r=a.repeat||{};o.repeat={freq:['daily','weekdays','weekly'].includes(r.freq)?r.freq:'none'};if(o.repeat.freq==='weekly')o.repeat.days=(Array.isArray(r.days)?r.days:[]).map(Number).filter(n=>n>=0&&n<=6);if(o.repeat.freq==='weekly'&&!o.repeat.days.length)o.repeat.days=[dow(o.date||today())];
+  if(o.start&&!o.date)o.date=today();if(o.start&&(!o.end||toM(o.end)<=toM(o.start)))o.end=toT(toM(o.start)+(o.kind==='task'?EFF[o.effort||'S']:60));
+  if(o.kind==='task'){if(!o.importance)o.importance=3;if(!o.effort)o.effort='S'}
+  return o}
+function toCards(actions){const out=[];for(const a of Array.isArray(actions)?actions:[]){
+  if(a.type==='add'){const d=cleanAdd(a);if(!d.title)continue;let need=(Array.isArray(a.need)?a.need:[]).filter(n=>['importance','effort','due','when'].includes(n));if(d.kind!=='task')need=need.filter(n=>n==='when');if(d.start||d.allDay)need=need.filter(n=>n!=='when');else if(!need.includes('when'))need.push('when');out.push({k:'add',st:'pending',d,need,when:d.date?'date':'best',pairA:Number.isInteger(a.pairWith)?a.pairWith:null,ai:actions.indexOf(a)})}
+  else if((a.type==='update'||a.type==='complete'||a.type==='delete')&&S.items[a.id]&&!S.items[a.id].deleted){const x=S.items[a.id];
+    if(a.type==='update'){const ch={};const c=a.changes||{};const src=cleanAdd({...x,...c});for(const k of Object.keys(c))if(k in src&&k!=='need')ch[k]=src[k];if(ch.start&&!('end' in c)&&x.start&&x.end){ch.end=toT(toM(ch.start)+durM(x))}if(Object.keys(ch).length)out.push({k:'update',st:'pending',id:a.id,ch,sum:String(a.summary||x.title).slice(0,160)})}
+    if(a.type==='complete')out.push({k:'complete',st:'pending',id:a.id,date:RE_D.test(a.date||'')?a.date:(x.date&&!repeats(x)?x.date:today()),sum:x.title});
+    if(a.type==='delete')out.push({k:'delete',st:'pending',id:a.id,sum:String(a.summary||x.title).slice(0,160)})}}
+  for(const c of out)if(c.pairA!=null){const j=out.findIndex(q=>q.ai===c.pairA&&q!==c&&q.k==='add');c.pair=j>=0?j:null}
+  return out}
+function parseJ(t){const m=String(t).match(/\{[\s\S]*\}/);return JSON.parse(m?m[0]:t)}
+async function sendChat(text){text=String(text||'').trim();if(!text||ui.chatBusy)return;if(!sample){toast('Claude is not available in this view.');return}
+  const msgs=[...chatMsgs(),{r:'u',t:text,at:Date.now()}];saveChat(msgs);ui.chatBusy=true;renderChat();
+  const hist=msgs.slice(-9,-1).map(m=>`${m.r==='u'?'Person':'Assistant'}: ${m.t}`).join('\n');
+  let reply=null,cards=[];
+  try{const r=await sample(`${SYS}\n\nData: ${JSON.stringify(ctxData())}\n\nRecent conversation:\n${hist||'(none)'}\n\nPerson's new message: ${JSON.stringify(text)}`,{modelTier:'default',cache:false});
+    const j=parseJ(r.text);reply=String(j.reply||'').trim();cards=toCards(j.actions)}
+  catch(e){reply=e&&e.code==='rate_limited'?'Claude is busy right now. Try again in a minute.':e&&e.code==='not_granted'?'Claude access was not allowed for this page.':'Sorry, I could not read that. Try again or rephrase.'}
+  ui.chatBusy=false;const m2=[...chatMsgs(),{r:'c',t:reply||(cards.length?'Here is what I found.':'Done.'),at:Date.now(),cards:cards.length?cards:undefined}];saveChat(m2);renderChat()}
+const DUE_OPTS=()=>{const t=today(),fri=addD(t,(5-dow(t)+7)%7||7);return [['','None'],[t,'Today'],[addD(t,1),'Tomorrow'],[fri,'Fri'],[addD(fri,7),'Next Fri']]};
+function cardHtml(c,mi,ci){const id=`${mi}:${ci}`,cls=`pc ${c.st==='dropped'?'dropped':c.st==='done'?'done':''}`;
+  if(c.k!=='add'){const x=S.items[c.id]||{};const lbl={update:'Change',complete:'Mark done',delete:'Delete'}[c.k];
+    return `<div class="${cls}" style="--c:${catOf(x.category).c}"><div class="pt"><span class="tag why">${lbl}</span><span>${esc(c.sum||x.title)}</span></div>${c.k==='update'?`<div class="pw">${esc(Object.entries(c.ch).map(([k,v])=>`${k}: ${k==='start'||k==='end'?fmtT(v):k==='date'||k==='due'?(v?short(v):'none'):typeof v==='object'?JSON.stringify(v):v}`).join(' · '))}</div>`:''}
+    <div class="pb">${c.st==='pending'?`<button class="btn sm ghost" data-pdrop="${id}">Skip</button>`:c.st==='done'?'<span class="mono">Applied</span>':`<button class="btn sm ghost" data-pundo="${id}">Undo skip</button>`}</div></div>`}
+  const d=c.d,pend=c.st==='pending',task=d.kind==='task',need=c.need||[];
+  const when=d.allDay?`${short(d.date)} · all day`:d.start?`${short(d.date)} · ${fmtT(d.start)}–${fmtT(d.end)}${c.placed?' <b>proposed</b>':''}${repeats(d)?' · repeats '+d.repeat.freq:''}`:c.noslot?'No free slot found. Pick a day.':d.date?`${short(d.date)} · needs a time`:'Needs a time';
+  const row=(f,label,opts,val,extra)=>`<div class="prow${need.includes(f)?' need':''}"><span>${label}${need.includes(f)?' ?':''}</span><div class="seg">${opts.map(([k,l])=>`<button type="button" class="chip" data-pf="${id}" data-f="${f}" data-v="${esc(k)}" aria-pressed="${String(val??'')===String(k)}">${l}</button>`).join('')}${extra||''}</div></div>`;
+  const t=today(),satD=addD(t,(6-dow(t)+7)%7);
+  return `<div class="${cls}" style="--c:${catOf(d.category).c}"><div class="pt"><span>${esc(d.title)}</span><span class="tag">${task?'To-do':'Event'}</span>${catOf(d.category).n?`<span class="stkr" style="--c:${catOf(d.category).c}">${esc(catOf(d.category).n)}</span>`:''}${d.attention!=='focus'?`<span class="tag">${d.attention}</span>`:''}</div>
+  <div class="pw">${when}${c.paired?` · alongside ${esc(c.paired)}`:''}</div>
+  ${pend&&task&&(need.includes('importance')||c.more)?row('importance','Importance',[[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']],d.importance):''}
+  ${pend&&task&&(need.includes('effort')||c.more)?row('effort','Effort',Object.keys(EFF).map(k=>[k,k]),d.effort):''}
+  ${pend&&task&&(need.includes('due')||c.more)?row('due','Due',DUE_OPTS(),d.due||'',`<input type="date" data-pdate="${id}" data-f="due" value="${esc(d.due||'')}" aria-label="Pick due date">`):''}
+  ${pend&&!d.allDay&&(!d.start||c.placed)?row('when','When',[['best','Best fit'],['today','Today'],['tomorrow','Tomorrow'],['weekend',satD===t||dow(t)===0?'This weekend':'Weekend']],c.when,`<input type="date" data-pdate="${id}" data-f="when" value="${esc(c.when==='date'?d.date||'':'')}" aria-label="Pick a day">`):''}
+  <div class="pb">${pend?`${task&&!c.more?`<button class="btn sm ghost" data-pmore="${id}">More</button>`:''}<button class="btn sm ghost" data-pedit="${id}">Edit</button><button class="btn sm ghost" data-pdrop="${id}">Remove</button>`:c.st==='done'?'<span class="mono">Added</span>':`<button class="btn sm ghost" data-pundo="${id}">Undo remove</button>`}</div></div>`}
+function lastCardsIdx(){const m=chatMsgs();for(let i=m.length-1;i>=0;i--)if(m[i].cards&&m[i].cards.some(c=>c.st==='pending'))return i;return -1}
+function renderChat(){if(!ui.chatOpen)return;const box=$('#msgs');if(!box)return;const m=chatMsgs();
+  box.innerHTML=(m.length?'':`<div class="msg c">Tell me everything on your mind: appointments, to-dos, deadlines, things to fit in. I'll sort them into items and ask quick questions where I need them. You approve before anything is saved.</div><div class="sugg">${['What should I do next?','Plan the rest of my day','What is due this week?','Move my next event 30 minutes later'].map(q=>`<button class="chip" data-askq="${esc(q)}">${esc(q)}</button>`).join('')}</div>`)
+   +m.map((x,i)=>`<div class="msg ${x.r}">${esc(x.t)}</div>${x.cards?`<div class="pcs">${x.cards.map((c,j)=>cardHtml(c,i,j)).join('')}</div>`:''}`).join('')+(ui.chatBusy?'<div class="msg c busy">Thinking…</div>':'');
+  const li=lastCardsIdx(),f=$('#pfoot');
+  if(li<0){f.innerHTML='';f.classList.add('hide')}else{const cs=m[li].cards.filter(c=>c.st==='pending'),untimed=cs.filter(c=>c.k==='add'&&!c.d.start&&!c.d.allDay&&!c.noslot),nq=cs.filter(c=>c.k==='add'&&(c.need||[]).some(n=>n!=='when')).length;
+    f.classList.remove('hide');f.innerHTML=`<span class="mono">${untimed.length?`${untimed.length} item${untimed.length>1?'s':''} still need${untimed.length>1?'':'s'} a time.`:'Everything has a time.'}${nq?' Tap the ? rows to answer.':''}</span>${untimed.length?`<button class="btn pri" data-pfind="${li}">Find times</button>`:''}<button class="btn ${untimed.length?'':'pri'}" data-papply="${li}">${untimed.length?'Add anyway':'Add all'} (${cs.length})</button>`}
+  box.scrollTop=box.scrollHeight}
+function openChat(prefill){ui.chatOpen=true;openSheet(`<div class="shd"><h2>Plan with Claude</h2><button class="btn sm ghost" data-clear title="Clear conversation">Clear</button><button class="btn sm ghost" data-close>Close</button></div>
+  <div id="msgs" aria-live="polite"></div><div id="pfoot" class="pfoot hide"></div>
+  <form class="composer" id="chatF"><textarea id="chatIn" rows="2" enterkeyhint="send" placeholder="Brain dump, an edit, or a question…"></textarea>${dict?'<button type="button" class="btn ai" id="mic" aria-label="Speak">'+MIC+'</button>':''}<button class="btn pri" type="submit">Send</button></form>`,true);
+  ui.chatOpen=true;renderChat();const ta=$('#chatIn');
+  $('#chatF').addEventListener('submit',e=>{e.preventDefault();const v=ta.value;ta.value='';sendChat(v)});
+  ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&wide()){e.preventDefault();$('#chatF').requestSubmit()}});
+  ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(140,ta.scrollHeight)+'px'});
+  if(prefill)sendChat(prefill);else if(wide())ta.focus()}
+const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+function wireDict(){dict.onFinal(({text})=>{const t=$('#chatIn')||$('#qaIn');if(t){t.value=(t.value?t.value+' ':'')+text;t.dispatchEvent(new Event('input'))}});dict.onState(({state})=>{const b=$('#mic');if(b)b.setAttribute('aria-pressed',state==='listening'),b.style.background=state==='listening'?'var(--acc)':'',b.style.color=state==='listening'?'var(--accI)':''})}
+function setCard(mi,ci,fn){const m=JSON.parse(JSON.stringify(chatMsgs()));const c=m[mi]?.cards?.[ci];if(!c)return;fn(c);saveChat(m);renderChat()}
+function findTimes(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].cards,extra=[];
+  const t=today(),sat=dow(t)===6||dow(t)===0?t:addD(t,(6-dow(t)+7)%7),sun=dow(t)===0?t:addD(sat,1);
+  for(const c of cs)if(c.k==='add'&&c.st==='pending'&&c.d.start&&c.d.date)extra.push({date:c.d.date,s:toM(c.d.start),e:toM(c.d.end),small:c.d.kind==='task'&&toM(c.d.end)-toM(c.d.start)<30});
+  const todo=cs.filter(c=>c.k==='add'&&c.st==='pending'&&!c.d.allDay&&(!c.d.start||c.placed)&&!(c.pair!=null&&cs[c.pair]?.st==='pending')).sort((a,b)=>score(b.d).v-score(a.d).v);
+  for(const c of todo){const opt={extra};if(c.when==='today')opt.from=opt.to=t;else if(c.when==='tomorrow')opt.from=opt.to=addD(t,1);else if(c.when==='weekend'){opt.from=sat;opt.to=sun}else if(c.when==='date'&&c.d.date){opt.from=opt.to=c.d.date}
+    const pl=autoPlace({...c.d,start:null,end:null},opt);if(pl){c.d={...c.d,...pl};c.placed=true;c.noslot=false;extra.push({date:pl.date,s:toM(pl.start),e:toM(pl.end),small:c.d.kind==='task'&&EFF[c.d.effort||'S']<30})}else c.noslot=true}
+  for(const c of cs)if(c.k==='add'&&c.st==='pending'&&c.pair!=null){const q=cs[c.pair];if(q&&q.st==='pending'&&q.d.start){c.d={...c.d,date:q.d.date,start:q.d.start,end:q.d.end};c.placed=true;c.paired=q.d.title}}
+  for(const c of cs)if(c.placed)c.need=(c.need||[]).filter(n=>n!=='when');
+  saveChat(m);renderChat()}
+function applyCards(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].cards,added=[];let n=0;
+  for(const c of cs){if(c.st!=='pending')continue;
+    if(c.k==='add'){const id=uid();put('items',id,{...c.d,status:'open',createdAt:Date.now(),source:'claude'},true);added.push(id)}
+    if(c.k==='update'&&S.items[c.id])put('items',c.id,{...S.items[c.id],...c.ch},true);
+    if(c.k==='delete'&&S.items[c.id])put('items',c.id,{...S.items[c.id],deleted:true},true);
+    if(c.k==='complete'&&S.items[c.id]&&!isDone({...S.items[c.id],id:c.id},c.date)){toggleDone(c.id,c.date,$('#pfoot'))}
+    c.st='done';n++}
+  saveChat(m);render();renderChat();toast(`Saved ${n} change${n===1?'':'s'}`,added.length?()=>{for(const id of added)put('items',id,{...S.items[id],deleted:true},true);render()}:null)}
+$('#sheetIn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
+  if(D.close!==undefined&&ui.chatOpen){ui.backToChat=false;closeSheet();return}
+  if(D.clear!==undefined){put('meta','chat',{msgs:[]},true);renderChat();return}
+  if(D.askq){sendChat(D.askq);return}
+  const at=v=>v.split(':').map(Number);
+  if(D.pf){const [mi,ci]=at(D.pf);setCard(mi,ci,c=>{if(D.f==='when'){c.when=D.v;if(c.placed){c.d.start=c.d.end=null;c.placed=false}}else{c.d[D.f]=D.f==='importance'?+D.v:D.v||null}c.need=(c.need||[]).filter(n=>n!==D.f)});return}
+  if(D.pmore){const [mi,ci]=at(D.pmore);setCard(mi,ci,c=>c.more=true);return}
+  if(D.pdrop){const [mi,ci]=at(D.pdrop);setCard(mi,ci,c=>c.st='dropped');return}
+  if(D.pundo){const [mi,ci]=at(D.pundo);setCard(mi,ci,c=>c.st='pending');return}
+  if(D.pfind){findTimes(+D.pfind);return}
+  if(D.papply){applyCards(+D.papply);return}
+  if(D.pedit){const [mi,ci]=at(D.pedit),c=chatMsgs()[mi].cards[ci];ui.backToChat=true;ui.chatOpen=false;openEditor(null,{...c.d,onSaved:()=>setCard(mi,ci,cc=>cc.st='done')});return}
+  if(b.id==='mic'&&dict){if(b.getAttribute('aria-pressed')==='true')dict.stop().catch(()=>{});else dict.start().catch(()=>{});return}});
+$('#sheetIn').addEventListener('change',e=>{const t=e.target;if(!t.dataset.pdate||!t.value)return;const [mi,ci]=t.dataset.pdate.split(':').map(Number);
+  setCard(mi,ci,c=>{if(t.dataset.f==='due')c.d.due=t.value;else{c.when='date';c.d.date=t.value;if(c.placed){c.d.start=c.d.end=null;c.placed=false}}c.need=(c.need||[]).filter(n=>n!==t.dataset.f)})});
+$('#qaAI').addEventListener('click',()=>{const i=$('#qaIn'),v=i.value.trim();i.value='';openChat(v||null)});
+
 /* ---------- UI ---------- */
-const ui={tab:null,date:today(),wk:monday(today()),sort:'rank',scrollKey:null};
+const ui={chatOpen:false,chatBusy:false,backToChat:false,tab:null,date:today(),wk:monday(today()),sort:'rank',scrollKey:null};
 const toast=(msg,undo,alt)=>{const el=$('#toast');el.innerHTML=`<span>${esc(msg)}</span>${undo?'<button id="undo">Undo</button>':''}${alt?`<button id="talt">${esc(alt.label)}</button>`:''}`;el.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.add('hide'),5000);if(undo)$('#undo').onclick=()=>{undo();el.classList.add('hide')};if(alt)$('#talt').onclick=()=>{alt.fn();el.classList.add('hide')}};
 function setTab(t){ui.tab=t;try{history.replaceState(null,'','#'+t)}catch(e){}ui.scrollKey=null;render()}
-function openSheet(html){$('#sheetIn').innerHTML=html;$('#sheet').classList.remove('hide');const f=$('#sheetIn [autofocus]');if(f&&wide())f.focus()}
-function closeSheet(){$('#sheet').classList.add('hide');$('#sheetIn').innerHTML=''}
+function openSheet(html,full){$('#sheetIn').classList.toggle('full',!!full);$('#sheetIn').innerHTML=html;$('#sheet').classList.remove('hide');const f=$('#sheetIn [autofocus]');if(f&&wide())f.focus()}
+function closeSheet(){$('#sheet').classList.add('hide');$('#sheetIn').innerHTML='';$('#sheetIn').classList.remove('full');ui.chatOpen=false;if(ui.backToChat){ui.backToChat=false;openChat()}}
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').classList.contains('hide'))closeSheet()});
 
@@ -468,7 +624,7 @@ function viewToday(){const d=ui.date,hp=parseInt(getComputedStyle(document.docum
   return `<div class="datebar"><button class="nav" data-dshift="-1" aria-label="Previous day">‹</button><h2>${d===t?'Today':d===addD(t,1)?'Tomorrow':d===addD(t,-1)?'Yesterday':wdS(d)}<small>${nice(d)} · ${esc(L.s)}${os.length?` · ${n} of ${os.length} done`:''}</small></h2>${d!==t?'<button class="btn sm" data-dtoday>Today</button>':''}<button class="nav" data-dshift="1" aria-label="Next day">›</button></div>
   ${d===t?upNext():''}${dayChips(d)}${!items().length?emptyHint():''}
   <div class="scroller" id="scr" data-k="day${d}"><div class="tl">${hoursHtml(hp)}<div class="cols" style="grid-template-columns:minmax(0,1fr)">${colHtml(d,hp)}</div></div></div>`}
-function emptyHint(){return `<div class="card" style="margin:0 16px 10px"><h3>Your planner is empty</h3><p style="margin:0 0 10px">Type anything in the add bar, like <i>cut nails tonight 8pm</i> or <i>finish budget by Friday !!</i>. Start with your work hours so the planner knows your day.</p><div class="row"><button class="btn sm pri" data-work>Add work hours</button><button class="btn sm" data-new>New event or to-do</button></div></div>`}
+function emptyHint(){return `<div class="card" style="margin:0 16px 10px"><h3>Your planner is empty</h3><p style="margin:0 0 10px">Type anything in the add bar, like <i>cut nails tonight 8pm</i> or <i>finish budget by Friday !!</i>. Start with your work hours so the planner knows your day.</p><div class="row"><button class="btn sm pri" data-work>Add work hours</button><button class="btn sm" data-new>New event or to-do</button>${sample?'<button class="btn sm" data-chat>Brain dump with Claude</button>':''}</div></div>`}
 function viewWeek(){const w=ui.wk,days=Array.from({length:7},(_,i)=>addD(w,i)),hp=Math.round((parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hp'))||56)*.78),t=today();
   const end=days[6],lbl=pd(w).getMonth()===pd(end).getMonth()?`${pd(w).toLocaleDateString(undefined,{month:'long'})} ${pd(w).getDate()}–${pd(end).getDate()}`:`${short(w)} – ${short(end)}`;
   const ads=days.map(d=>occ(d).filter(o=>o.x.allDay||o.s==null));const hasAd=ads.some(a=>a.length);
@@ -510,7 +666,7 @@ function viewMore(){const p=prefs(),L=liturgy(today()),cs=cats();
   <div class="card"><h3>Category stickers</h3>${cs.map(c=>`<div class="catrow"><input type="color" value="${esc(c.c)}" data-catc="${esc(c.id)}" aria-label="Colour for ${esc(c.n)}"><input type="text" value="${esc(c.n)}" data-catn="${esc(c.id)}" aria-label="Category name"><button class="btn sm ghost bad" data-catdel="${esc(c.id)}">Remove</button></div>`).join('')}
   <div class="row" style="margin-top:10px"><button class="btn sm" data-catadd>Add category</button></div></div>
   <div class="card"><h3>Your data</h3><p class="mono" style="margin:0 0 10px">${items().length} items saved${base?' to your private cloud storage':' on this device'}. Only you can see them.</p><button class="btn sm" data-export>Copy all data as JSON</button></div>
-  <p class="mono">Coming next: Claude chat for brain dumps, places and travel time, the morning card, energy check-ins, projects, and Cavalier sync.</p></div>`}
+  <p class="mono">Coming next: places and travel time, the morning card, energy check-ins, projects, and Cavalier sync.</p></div>`}
 
 function render(force){
   syncBadge();const a=document.activeElement;
@@ -567,7 +723,7 @@ function openEditor(id,preset){const ex=id&&S.items[id],x=ex?{...ex,id}:{kind:'t
   f.addEventListener('submit',e=>{e.preventDefault();const d=read();if(!d.title){$('#e_t').focus();return}
     if(d.start&&!d.end)d.end=toT(toM(d.start)+(d.kind==='task'?EFF[d.effort||'S']:60));if(d.start&&d.end&&toM(d.end)<=toM(d.start))d.end=toT(Math.min(1440,toM(d.start)+60));
     if(d.start&&!d.date)d.date=today();if(d.repeat.freq!=='none'&&!d.date)d.date=today();
-    const nid=id||uid();delete d.id;delete d.occ;put('items',nid,{status:'open',createdAt:Date.now(),...d});closeSheet();toast(id?'Saved':'Added '+d.title)})}
+    const nid=id||uid(),cb=preset&&preset.onSaved;delete d.id;delete d.occ;delete d.onSaved;put('items',nid,{status:'open',createdAt:Date.now(),...d});closeSheet();toast(id?'Saved':'Added '+d.title);if(cb)cb(nid)})}
 function workHours(){openSheet(`<form id="wh" style="display:grid;gap:12px"><div class="shd"><h2>Work hours</h2><button type="button" class="btn sm ghost" data-close>Close</button></div>
   <p style="margin:0">Adds a repeating <b>Background</b> block. Other things (like a virtual appointment) can sit on top of it.</p>
   <div class="grid2"><label class="f">Start<input id="w_s" type="time" value="09:00"></label><label class="f">End<input id="w_e" type="time" value="17:00"></label></div>
@@ -602,6 +758,7 @@ document.addEventListener('click',e=>{
   if(D.goday){ui.date=D.goday;setTab('today');return}
   if(D.new!==undefined){openEditor(null,{kind:D.new==='task'?'task':'task',date:ui.tab==='today'?ui.date:today()});return}
   if(D.work!==undefined){workHours();return}
+  if(D.chat!==undefined){openChat();return}
   if(D.id&&t.classList.contains('blk')){const it=S.items[D.id];openEditor(D.id,it&&repeats(it)?{occ:D.d}:null);return}
   if(D.cel){const p=prefs(),k=D.cel,c=p.celebrate.includes(k)?p.celebrate.filter(x=>x!==k):[...p.celebrate,k];put('meta','prefs',{...p,celebrate:c});return}
   if(D.sound!==undefined){const p=prefs();put('meta','prefs',{...p,sound:!p.sound});return}
