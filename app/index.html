@@ -236,13 +236,16 @@ button{cursor:pointer}
 .sugg .chip{text-align:left;white-space:normal}
 @media (min-width:900px){
   .ttabs{display:flex}.tabs{display:none}
-  .body{grid-template-columns:minmax(0,1fr) 360px}
-  #sidecol{display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--card);min-height:0}
-  #qa{border-top:0;border-bottom:1px solid var(--line);background:var(--card2);padding:12px}
-  #side{display:flex;flex-direction:column;flex:1;min-height:0}
+  .body{grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr) auto}
+  .body.noside{grid-template-columns:minmax(0,1fr)}
+  #view{grid-column:1;grid-row:1}
+  #sidecol{display:contents}
+  #qa{grid-column:1/-1;grid-row:2;border-top:1px solid var(--line);background:var(--card2);padding:10px 16px;box-shadow:0 -2px 10px rgba(40,25,10,.06)}
+  #side{display:flex;flex-direction:column;grid-column:2;grid-row:1;border-left:1px solid var(--line);background:var(--card);min-height:0}
+  .body.noside #side{display:none}
   #side .list{padding:0 14px 20px}
   #side .lhead h2{font-size:22px}
-  .toast{bottom:24px}
+  .toast{bottom:84px}
   :root{--hp:60px}
 }
 @media (prefers-reduced-motion:reduce){.justdone .ttl::after{animation:none}}
@@ -845,7 +848,7 @@ function todoList(compact){const mode=ui.sort,ts=sortedTasks(mode),un=ts.filter(
   const seg=[['rank','Ranked'],['due','By due date'],['quick','Quick wins']].map(([k,l])=>`<button class="chip" data-sort="${k}" aria-pressed="${mode===k}">${l}</button>`).join('');
   return `<div class="lhead"><h2>To-dos</h2><button class="btn sm" data-new="task">New</button></div><div class="strip">${seg}</div>
   <div class="list">${un.length&&mode!=='quick'?`<div class="sec">Needs a time <span>${un.length}</span></div>${un.map(x=>taskRow(x,compact)).join('')}<div class="sec">Ranked</div>`:''}
-  ${ts.filter(x=>mode==='quick'||(x.date&&x.start)||!un.length).filter(x=>!un.includes(x)||mode==='quick').map(x=>taskRow(x,compact)).join('')||(un.length?'':`<div class="empty"><b>Nothing to do. Nice.</b>Add a to-do in the bar above.</div>`)}
+  ${ts.filter(x=>mode==='quick'||(x.date&&x.start)||!un.length).filter(x=>!un.includes(x)||mode==='quick').map(x=>taskRow(x,compact)).join('')||(un.length?'':`<div class="empty"><b>Nothing to do. Nice.</b>Add a to-do in the bar at the bottom.</div>`)}
   ${doneT.length?`<div class="sec">Crossed off <span>last 2 days</span></div>${doneT.map(x=>taskRow(x,compact)).join('')}`:''}</div>`}
 function viewMore(){const p=prefs(),L=liturgy(today()),cs=cats();
   const hrOpts=(sel,a,b)=>Array.from({length:b-a+1},(_,i)=>a+i).map(h=>`<option value="${h}" ${h===sel?'selected':''}>${hourLbl(h)}</option>`).join('');
@@ -883,7 +886,7 @@ function render(force){
   const ms=ui.tab==='projects'||ui.tab==='more'?$('#view .morewrap'):null,msTop=ms?ms.scrollTop:0,msK=ui.tab+(ui.proj||'');
   v.innerHTML=({today:viewToday,week:viewWeek,todos:()=>todoList(false),projects:viewProjects,more:viewMore})[ui.tab]();
   const ms2=$('#view .morewrap');if(ms2&&render.msK===msK)ms2.scrollTop=msTop;render.msK=msK;
-  $('#side').innerHTML=wide()&&(ui.tab==='today'||ui.tab==='week')?todoList(true):'';
+  const hasSide=wide()&&(ui.tab==='today'||ui.tab==='week');$('#side').innerHTML=hasSide?todoList(true):'';$('.body').classList.toggle('noside',!hasSide);
   const s2=$('#scr');if(s2){if(prevK===s2.dataset.k)s2.scrollTop=prevTop;else{const hp=s2.querySelector('.col').offsetHeight/24,first=ui.tab==='today'&&ui.date===today()?Math.max(prefs().viewStart*60,nowM()-90):prefs().viewStart*60;s2.scrollTop=first/60*hp}}
 }
 addEventListener('focusout',()=>setTimeout(()=>{if(render.pending)render()},60));
