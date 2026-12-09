@@ -221,6 +221,7 @@ button{cursor:pointer}
 .blk.trv .ttl{font-size:12px;font-weight:600}
 .blk.trv.conf{box-shadow:0 0 0 2px var(--bad);border-left-color:var(--bad)}
 .chip.bad{border-color:var(--bad);color:var(--bad);font-weight:600;text-align:left;white-space:normal}
+.plrow .plh{grid-column:1/-1;justify-self:start}
 .plrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .plrow input[type=text]{min-height:40px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 10px;width:100%}
 .plrow label{font-size:13px;display:flex;gap:4px;align-items:center;white-space:nowrap}
@@ -426,6 +427,21 @@ const EFF={XS:15,S:60,M:150,L:240,XL:480};
 const EFF_L={XS:'XS ~15m',S:'S ~1h',M:'M ~2–3h',L:'L ~half day',XL:'XL multi-day'};
 const places=()=>(S.meta.places?.list||[]).filter(p=>!p.deleted);
 const placeOf=id=>places().find(p=>p.id===id);
+/* limits: item.limit {after,before,days} and place.hours {open,close,days} */
+const DNS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function winOf(x){const L=x.limit||{},P=x.placeId&&placeOf(x.placeId),H=P&&P.hours||{};let a=null,b=null,days=null,aw='',bw='',dw='';
+  if(RE_T.test(L.after||'')){a=toM(L.after);aw=`can't start before ${fmtT(L.after)}`}
+  if(RE_T.test(H.open||'')&&(a==null||toM(H.open)>a)){a=toM(H.open);aw=`${P.name} opens at ${fmtT(H.open)}`}
+  if(RE_T.test(L.before||'')){b=toM(L.before);bw=`must be done by ${fmtT(L.before)}`}
+  if(RE_T.test(H.close||'')&&(b==null||toM(H.close)<b)){b=toM(H.close);bw=`${P.name} closes at ${fmtT(H.close)}`}
+  const ld=Array.isArray(L.days)&&L.days.length?L.days:null,hd=Array.isArray(H.days)&&H.days.length?H.days:null;
+  if(ld||hd){days=(ld||[0,1,2,3,4,5,6]).filter(d=>!hd||hd.includes(d));dw=hd&&(!ld||days.length<ld.length)?`${P.name} is open ${hd.map(d=>DNS[d]).join(', ')}`:`only on ${days.map(d=>DNS[d]).join(', ')}`}
+  return a==null&&b==null&&!days?null:{a,b,days,aw,bw,dw}}
+function limitIssue(x,d,s,e){const w=winOf(x);if(!w||x.allDay||s==null)return '';if(w.days&&!w.days.includes(dow(d)))return w.dw;if(w.a!=null&&s<w.a)return w.aw;if(w.b!=null&&e>w.b)return w.bw;return ''}
+const limTxt=x=>{const w=winOf(x);if(!w)return '';return [w.a!=null&&w.b!=null?fmtT(toT(w.a))+'–'+fmtT(toT(w.b)):w.a!=null?'after '+fmtT(toT(w.a)):w.b!=null?'by '+fmtT(toT(w.b)):'',w.days?w.days.map(d=>DNS[d]).join('/'):''].filter(Boolean).join(' · ')};
+/* projects: an item can be in several */
+const pidsOf=x=>[...new Set([x.projectId,...(Array.isArray(x.projectIds)?x.projectIds:[])].filter(Boolean))];
+const inP=(x,pid)=>x.projectId===pid||(Array.isArray(x.projectIds)&&x.projectIds.includes(pid));
 const placeByName=n=>{n=String(n||'').trim().toLowerCase();return n?places().find(p=>p.name.toLowerCase()===n):null};
 const rkey=(a,b)=>[a,b].sort().join('|');
 const median=a=>{const b=a.slice().sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:Math.round((b[m-1]+b[m])/2)};
@@ -531,10 +547,11 @@ function parseQuick(raw){let t=' '+raw.trim()+' ',date=null,due=null,start=null,
 
 /* ---------- auto place ---------- */
 function autoPlace(x,opt={}){const p=prefs(),dm=opt.dm||(x.start&&x.end?durM(x):EFF[x.effort||'S']),from=opt.from&&opt.from>today()?opt.from:today(),to=opt.to||addD(today(),20),limit=x.due&&x.due>=from?x.due:addD(from,13);
-  for(let d=from;d<=to;d=addD(d,1)){if(awayDay(d))continue;
+  const W=winOf(x);
+  for(let d=from;d<=to;d=addD(d,1)){if(awayDay(d))continue;if(W&&W.days&&!W.days.includes(dow(d)))continue;
     const os=[...timed(d).filter(o=>o.x.id!==x.id&&(o.x.attention!=='background'||o.x.away||opt.bg)&&o.x.attention!=='passive'),...travelFor(d),...(opt.extra||[]).filter(q=>q.date===d).map(q=>({s:q.s,e:q.e,x:{kind:q.small?'task':'event',attention:'focus'}}))];
-    let a=p.viewStart*60;if(d===today())a=Math.max(a,Math.ceil((nowM()+10)/60)*60);const b=p.viewEnd*60;
-    if(dm<30){const sm=os.filter(o=>o.x.kind==='task'&&o.e-o.s<30);for(const o of sm){const h=Math.floor(o.s/60)*60;if(h<a)continue;const inH=sm.filter(q=>q.s>=h&&q.s<h+60);const last=Math.max(...inH.map(q=>q.e));if(last+dm<=h+60)return {date:d,start:toT(last),end:toT(last+dm)}}}
+    let a=p.viewStart*60;if(d===today())a=Math.max(a,Math.ceil((nowM()+10)/60)*60);let b=p.viewEnd*60;if(W){if(W.a!=null)a=Math.max(a,W.a);if(W.b!=null)b=Math.min(b,W.b)}if(a+dm>b)continue;
+    if(dm<30){const sm=os.filter(o=>o.x.kind==='task'&&o.e-o.s<30);for(const o of sm){const h=Math.floor(o.s/60)*60;if(h<a)continue;const inH=sm.filter(q=>q.s>=h&&q.s<h+60);const last=Math.max(...inH.map(q=>q.e));if(last+dm<=h+60&&last+dm<=b&&last>=a)return {date:d,start:toT(last),end:toT(last+dm)}}}
     if(opt.prefer!=null&&opt.prefer>=a&&opt.prefer+dm<=b&&!os.some(o=>o.s<opt.prefer+dm&&opt.prefer<o.e))return {date:d,start:toT(opt.prefer),end:toT(opt.prefer+dm)};
     const step=dm<30?60:Math.min(60,p.snap);
     for(let s=a;s+Math.min(dm,(b-a))<=b;s+=step){const e=s+dm;if(!os.some(o=>o.s<e&&s<o.e&&!(dm<30&&o.x.kind==='task'&&o.e-o.s<30)))return {date:d,start:toT(s),end:toT(e)}}
@@ -578,7 +595,7 @@ function toggleDone(id,d,el){const x=S.items[id];if(!x)return;const prev=JSON.pa
     const rect=el?el.getBoundingClientRect():{left:innerWidth/2-100,top:innerHeight/2,width:200,height:30};
     const dOs=d?occ(d).filter(o=>o.x.attention!=='background'):[],dayDone=dOs.length>1&&dOs.every(o=>o.done);let msg='Done: '+x.title,alt=null,big=false;
     if(x.rotation)alt=rotDone(x,d);
-    if(x.projectId&&!repeats(x)){const r=stepDone(id);msg+=r.msg;big=!!r.big;if(r.alt)alt=r.alt}
+    if(pidsOf(x).length&&!repeats(x)){const r=stepDone(id);msg+=r.msg;big=!!r.big;if(r.alt)alt=r.alt}
     if(x.cav&&!cavDone(x,d)){msg+='. Log it in Cavalier too?';alt=alt||{label:'Open Cavalier',fn:()=>open(CAV_URL,'_blank','noopener')}}
     if(dayDone||big)finale();else celebrate(rect,tierOf(x));
     toast(dayDone&&!big?'Every item for the day is checked off.':msg,()=>put('items',id,{...prev}),alt)}
@@ -602,7 +619,7 @@ const saveChat=m=>put('meta','chat',{msgs:m.slice(-30).map((x,i,a)=>i<a.length-6
 const RE_D=/^\d{4}-\d{2}-\d{2}$/,RE_T=/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
 function ctxData(){const t=today(),days=[];for(let i=-1;i<=7;i++){const d=addD(t,i);for(const o of occ(d))days.push({id:o.x.id,title:o.x.title,kind:o.x.kind,date:d,start:o.x.start||null,end:o.x.end||null,allDay:!!o.x.allDay,endDate:o.x.endDate||undefined,away:o.x.away||undefined,attention:o.x.attention,done:o.done,repeats:repeats(o.x)?o.x.repeat.freq:undefined,category:o.x.category||undefined})}
   return {now:{date:t,weekday:pd(t).toLocaleDateString('en-US',{weekday:'long'}),time:toT(nowM())},season:liturgy(t).s,dayWindow:`${prefs().viewStart}:00-${prefs().viewEnd}:00`,
-    categories:cats().map(c=>({id:c.id,name:c.n})),places:places().map(p=>({name:p.name,home:p.id===prefs().homeId||undefined})),calendar:days.slice(0,160).map(o=>({...o,place:S.items[o.id]?.placeId?placeOf(S.items[o.id].placeId)?.name:undefined})),
+    categories:cats().map(c=>({id:c.id,name:c.n})),places:places().map(p=>({name:p.name,home:p.id===prefs().homeId||undefined,hours:p.hours?limTxt({placeId:p.id}):undefined})),calendar:days.slice(0,160).map(o=>{const x=S.items[o.id]||{};return {...o,place:x.placeId?placeOf(x.placeId)?.name:undefined,limit:limTxt(x)||undefined,projectIds:pidsOf(x).length?pidsOf(x):undefined}}),
     travel:Array.from({length:8},(_,i)=>addD(t,i)).flatMap(d=>travelFor(d).map(o=>({date:d,start:toT(o.s),end:toT(o.e),from:placeOf(o.from)?.name,to:placeOf(o.to)?.name}))),
     energyHistory:(S.meta.checkins?.list||[]).slice(-10),
     whyThingsSlipped:items().flatMap(x=>Object.entries(x.missedWhy||{}).map(([d,r])=>({title:x.title,date:d,reason:r}))).filter(r=>r.reason&&r.date>=addD(t,-21)).slice(-15),
@@ -629,6 +646,8 @@ Rules:
 - "need" lists what is missing and matters for ranking and scheduling, so the app can ask with tap chips: "importance" (task, not stated or obvious), "effort" (task, not obvious), "due" (only if it sounds deadline-driven but no date was given), "when" (no date/time given). Put a best guess in the field anyway when you can.
 - attention: "passive" for audiobooks, podcasts, music, phone calls done while doing something else; "background" for work hours, shifts, waiting rooms, laundry cycles; otherwise "focus".
 - Background context ("Lauren is in town Thu-Sun", "at Life Teen retreat all weekend", "in Virginia Beach Mon-Wed", "vacation next week", "Mom visiting"): kind "event", attention "background", allDay true unless times are given, date = first day, endDate = last day when it spans days ("all weekend" = Saturday-Sunday, "next week" = Monday-Sunday). With times (retreat Fri 6pm to Sun 2pm): date+start for the first day, endDate+end for the last day, allDay false. away true when the person is away or unavailable (trip, retreat, out of town, vacation); away false when it is only context (someone visiting, in town). place: the city or venue they will be at ("Virginia Beach") when they are away from home, so travel is planned from there. These never need "when", importance or effort.
+- Limits: when the person says something can only happen at certain times (a place closes at 6pm, opens at 8, only on weekdays, must be done before noon), put "limit":{"after":"HH:MM"|null,"before":"HH:MM"|null,"days":[0-6]|null} on the add or update (0=Sun). If it's a place's opening hours, ALSO return {"type":"place","name":...,"hours":{"open":"HH:MM","close":"HH:MM","days":[...]}} so it applies to everything there. Never schedule an item outside its limit or its place's hours (calendar items show "limit").
+- An item can belong to several projects: use "projectIds":[...] (e.g. spiritual reading in both a book project and a prayer project).
 - Projects: when an add belongs to an existing project (a reading plan for a book project, prayer for a prayer project, a workout for a fitness project), set its "projectId". When asked to link items to a project, return update actions with "projectId" for each matching existing item.
 - Goal dates: when a project has a due date (or target "by" date), break the remaining work into sessions spread evenly from today to that date so it finishes on time; never schedule a project session after its due date.
 - Duplicates: before adding, check calendar and openTasks. If the item is already there (same thing, same day/time, even with a different title), do NOT add it again; mention it in reply, or return an update to add missing details. When asked to check for duplicates, return delete actions for the extra copies (keep the one with the most detail: place, notes, exact times) with summary "Duplicate of <title> <day time>", and say what you found.
@@ -656,12 +675,15 @@ function cleanAdd(a){const o={kind:a.kind==='event'?'event':'task',title:String(
   if(o.kind==='task'){if(!o.importance)o.importance=3;if(!o.effort)o.effort='S'}
   o.endDate=spanE&&o.date&&a.endDate>o.date?a.endDate:null;if(o.endDate){o.repeat={freq:'none'};if(!o.start&&!o.end)o.allDay=true}o.away=!!a.away&&o.attention==='background';
   if(a.projectId&&projOf(a.projectId))o.projectId=a.projectId;
+  if(Array.isArray(a.projectIds)){const ps=a.projectIds.filter(q=>projOf(q)&&q!==o.projectId);if(!o.projectId&&ps.length)o.projectId=ps.shift();if(ps.length)o.projectIds=[...new Set(ps)]}
+  if(a.limit&&typeof a.limit==='object'){const L=a.limit,af=RE_T.test(L.after||'')?L.after:null,bf=RE_T.test(L.before||'')?L.before:null,dd=Array.isArray(L.days)?L.days.map(Number).filter(n=>n>=0&&n<=6):[];if(af||bf||dd.length)o.limit={after:af,before:bf,days:dd.length?dd:null}}
   if(a.rotation&&projOf(a.rotation.projectId)&&(S.projects[a.rotation.projectId].rotation?.members||[]).some(m=>m.id===a.rotation.memberId)){o.rotation={projectId:a.rotation.projectId,memberId:a.rotation.memberId};o.projectId=a.rotation.projectId}
   return o}
 function toCards(actions){const out=[];for(const a of Array.isArray(actions)?actions:[]){
   if(a.type==='add'){const d=cleanAdd(a);if(!d.title)continue;let need=(Array.isArray(a.need)?a.need:[]).filter(n=>['importance','effort','due','when'].includes(n));if(d.kind!=='task')need=need.filter(n=>n==='when');if(d.start||d.allDay)need=need.filter(n=>n!=='when');else if(!need.includes('when'))need.push('when');const du=dupOf(d);out.push({k:'add',st:du?'dropped':'pending',dup:du?`${du.title} · ${whenTxt(du)}`:null,d,need,when:d.date?'date':'best',pairA:Number.isInteger(a.pairWith)?a.pairWith:null,ai:actions.indexOf(a)})}
   else if(a.type==='project'&&a.title){const pj=cleanProject(a);out.push({k:'project',st:'pending',p:pj,sum:'New project: '+pj.title})}
-  else if(a.type==='place'&&a.name){out.push({k:'place',st:'pending',name:String(a.name).slice(0,60),address:String(a.address||'').slice(0,200),sum:'Save place '+a.name})}
+  else if(a.type==='place'&&a.name){const H=a.hours&&typeof a.hours==='object'?a.hours:null,hours=H?{open:RE_T.test(H.open||'')?H.open:null,close:RE_T.test(H.close||'')?H.close:null,days:Array.isArray(H.days)&&H.days.length?H.days.map(Number).filter(n=>n>=0&&n<=6):null}:null,hv=hours&&(hours.open||hours.close||hours.days)?hours:null;
+    out.push({k:'place',st:'pending',name:String(a.name).slice(0,60),address:String(a.address||'').slice(0,200),hours:hv,sum:(placeByName(a.name)?'Update place ':'Save place ')+a.name+(hv?' · '+[hv.open?'opens '+fmtT(hv.open):'',hv.close?'closes '+fmtT(hv.close):'',hv.days?hv.days.map(d=>DNS[d]).join('/'):''].filter(Boolean).join(', '):'')})}
   else if((a.type==='update'||a.type==='complete'||a.type==='delete')&&S.items[a.id]&&!S.items[a.id].deleted){const x=S.items[a.id];
     if(a.type==='update'){const ch={};const c=a.changes||{};const src=cleanAdd({...x,...c});for(const k of Object.keys(c))if(k in src&&k!=='need')ch[k]=src[k];if('place' in c){if(src.placeId)ch.placeId=src.placeId;else if(src.newPlace)ch.newPlace=src.newPlace;else ch.placeId=null}delete ch.newPlace;if(src.newPlace&&'place' in c)ch.newPlace=src.newPlace;if(ch.start&&!('end' in c)&&x.start&&x.end){ch.end=toT(toM(ch.start)+durM(x))}if(Object.keys(ch).length)out.push({k:'update',st:'pending',id:a.id,ch,sum:String(a.summary||x.title).slice(0,160)})}
     if(a.type==='complete')out.push({k:'complete',st:'pending',id:a.id,date:RE_D.test(a.date||'')?a.date:(x.date&&!repeats(x)?x.date:today()),sum:x.title});
@@ -724,7 +746,7 @@ function findTimes(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].c
 function applyCards(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].cards,added=[];let n=0;
   for(const c of cs){if(c.st!=='pending')continue;
     if(c.k==='project'){createProject(c.p)}
-    if(c.k==='place'){const pid=ensurePlace(c.name);if(pid&&c.address)put('meta','places',{list:places().map(p=>p.id===pid?{...p,address:c.address}:p)},true)}
+    if(c.k==='place'){const pid=ensurePlace(c.name);if(pid&&c.hours)put('meta','places',{list:places().map(p=>p.id===pid?{...p,hours:c.hours}:p)},true);if(pid&&c.address)put('meta','places',{list:places().map(p=>p.id===pid?{...p,address:c.address}:p)},true)}
     if(c.k==='add'){const id=uid(),dd={...c.d};if(dd.newPlace&&!dd.placeId)dd.placeId=ensurePlace(dd.newPlace);delete dd.newPlace;put('items',id,{...dd,status:'open',createdAt:Date.now(),source:'claude'},true);added.push(id)}
     if(c.k==='update'&&S.items[c.id]){const ch={...c.ch};if(ch.newPlace){ch.placeId=ensurePlace(ch.newPlace);delete ch.newPlace}put('items',c.id,{...S.items[c.id],...ch},true)}
     if(c.k==='delete'&&S.items[c.id])put('items',c.id,{...S.items[c.id],deleted:true},true);
@@ -836,10 +858,10 @@ function blockHtml(o,hp,lanesW){const x=o.x,top=o.s/60*hp,h=Math.max((o.e-o.s)/6
   if(o.stack){return `<div class="blk${o.done?' done':''}" style="--c:${catOf(o.stack[0].x.category).c};--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${Math.max(h,hp>=50?26+o.stack.length*21:h)}px;z-index:3" data-stack="${esc(o.d)}|${Math.floor(o.s/60)}" role="button" tabindex="0" aria-label="Quick stuff, ${o.stack.length} items. Open the list"><div class="bx"><span class="ttl stkh">Quick stuff · ${o.stack.filter(q=>q.done).length}/${o.stack.length} <span aria-hidden="true">›</span></span>
     <ul class="stk">${o.stack.map(q=>`<li class="${q.done?'done':''}${justDone.has(q.key)?' justdone':''}">${ckBtn(q,q.x.title)}<span class="ttl" data-open="${esc(q.x.id)}" style="font-weight:500;font-size:13px">${esc(q.x.title)}</span></li>`).join('')}</ul></div></div>`}
   if(o.trv){const P=placeOf(o.from)||{};return `<div class="blk trv${o.est?' est':''}${o.conf?' conf':''}" style="--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${Math.max(h,14)}px" data-trv="${esc(o.from)}|${esc(o.to)}" title="${esc(o.tight||'')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v2H3zM5 11h14"/><circle cx="7.5" cy="16" r="1.6" fill="currentColor"/><circle cx="16.5" cy="16" r="1.6" fill="currentColor"/></svg><div class="bx"><span class="ttl">${o.conf?'Too tight · ':''}${esc(x.title)} · ${o.min} min${o.est?'*':''}</span>${h>30?`<div class="t2">From ${esc(P.name||'')} · leave ${fmtT(toT(o.s))}</div>`:''}</div></div>`}
-  const cls=['blk',x.attention==='background'?'bg':'',x.attention==='passive'?'pas':'',o.done?'done':'',justDone.has(o.key)?'justdone':'',o.conf?'conf':''].join(' ');
-  if(x.attention==='background')return `<div class="${cls}" style="--c:${c};top:${top}px;height:${h}px" data-id="${esc(x.id)}" data-d="${o.d}" title="${esc(x.title)}"><div class="bx">${isSpan(x)&&o.d!==x.date?'':esc(x.title)}</div>${repeats(x)?'':'<div class="rz"></div>'}</div>`;
+  const li=o.done?'':limitIssue(x,o.d,o.s,o.e);const cls=['blk',x.attention==='background'?'bg':'',x.attention==='passive'?'pas':'',o.done?'done':'',justDone.has(o.key)?'justdone':'',o.conf||li?'conf':''].join(' ');
+  if(x.attention==='background')return `<div class="${cls}" style="--c:${c};top:${top}px;height:${h}px" data-id="${esc(x.id)}" data-d="${o.d}" title="${esc(x.title+(li?' · '+li:''))}"><div class="bx">${isSpan(x)&&o.d!==x.date?'':esc(x.title)}</div>${repeats(x)?'':'<div class="rz"></div>'}</div>`;
   const tm=`${fmtT(x.start)}–${fmtT(toT(o.e))}`,lf=x.cav==='workout'?liftFor(o.d):'';
-  return `<div class="${cls}" style="--c:${c};--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${h}px" data-id="${esc(x.id)}" data-d="${o.d}">${ckBtn(o,x.title)}<div class="bx"><span class="ttl">${esc(x.title)}${lf?' · '+esc(lf):''}</span>${h>34?`<div class="t2">${tm}${x.attention==='passive'?' · passive':''}${o.conf?' · overlaps':''}</div>`:''}</div>${repeats(x)?'':'<div class="rz"></div>'}</div>`}
+  return `<div class="${cls}" style="--c:${c};--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${h}px" data-id="${esc(x.id)}" data-d="${o.d}">${ckBtn(o,x.title)}<div class="bx"><span class="ttl">${esc(x.title)}${lf?' · '+esc(lf):''}</span>${h>34?`<div class="t2">${tm}${x.attention==='passive'?' · passive':''}${li?' · '+esc(li):o.conf?' · overlaps':''}</div>`:''}</div>${repeats(x)?'':'<div class="rz"></div>'}</div>`}
 function colHtml(d,hp){const p=prefs(),os=[...stacked(d),...travelFor(d)],{fg,bg}=layout(os);let g='';
   for(let h=0;h<24;h++)g+=`<div class="hl" style="top:${h*hp}px"></div>${hp>=50?`<div class="hh" style="top:${h*hp+hp/2}px"></div>`:''}`;
   g+=`<div class="off" style="top:0;height:${p.viewStart*hp}px"></div><div class="off" style="top:${p.viewEnd*hp}px;height:${(24-p.viewEnd)*hp}px"></div>`;
@@ -849,9 +871,9 @@ const hoursHtml=hp=>`<div class="hrs" style="height:${24*hp}px">${Array.from({le
 function upNext(){const t=today(),n=nowM(),os=[...timed(t),...travelFor(t)].filter(o=>!o.done&&o.x.attention!=='background'&&o.e>n).sort((a,b)=>a.s-b.s);const o=os[0];if(!o)return '';
   if(o.trv){const P=placeOf(o.to)||{};return `<div class="upnext"><b>${o.s<=n?'Leave now':'Leave at '+fmtT(toT(o.s))}</b><span>${o.min} min to ${esc(P.name||'')}${o.arrive?' for '+esc(o.arrive):''}</span></div>`}
   const now=o.s<=n;return `<div class="upnext"><b>${now?'Now':'Up next'}</b><span>${esc(o.x.title)} · ${now?`until ${fmtT(toT(o.e))}`:`${fmtT(o.x.start)}, in ${o.s-n<60?(o.s-n)+' min':Math.round((o.s-n)/6)/10+' h'}`}</span></div>`}
-function dayChips(d){const dg=d===today()?findDups(1).length:0,op=d===today()?offPace():[];const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
-  if(!ad.length&&!nt.length&&!tt.length&&!dg&&!op.length)return '';
-  return `<div class="strip">${op.map(p=>`<button class="chip warn" data-pj="${esc(p.id)}">${esc(p.title)}: off pace for ${esc(short(deadlineOf(p)))} · Fix</button>`).join('')}${dg?`<button class="chip warn" data-dups>${dg} possible duplicate${dg>1?'s':''} · Review</button>`:''}${tt.map(o=>`<button class="chip bad" data-trv="${esc(o.from)}|${esc(o.to)}">Can't make it: ${esc(o.tight)}</button>`).join('')}${ad.sort((a,b)=>(b.x.attention==='background')-(a.x.attention==='background')).map(o=>{const bg=o.x.attention==='background';return `<button class="chip${o.done&&!bg?' done':''}${bg?' ctx':''}" data-open="${esc(o.x.id)}" style="background:light-dark(${catOf(o.x.category).c},var(--card))"><span class="ttl" style="font-weight:600">${esc(o.x.title)}${isSpan(o.x)?' · '+esc(spanLbl(o.x)):''}${o.x.away?' · away':''}${o.x.placeId&&placeOf(o.x.placeId)?' · '+esc(placeOf(o.x.placeId).name):''}</span></button>`}).join('')}${nt.map(o=>`<button class="chip warn" data-sched="${esc(o.x.id)}">Needs a time: ${esc(o.x.title)}</button>`).join('')}</div>`}
+function dayChips(d){const dg=d===today()?findDups(1).length:0,op=d===today()?offPace():[],lim=timed(d).filter(o=>!o.done&&o.x&&o.x.id&&!o.stack).map(o=>({o,m:limitIssue(o.x,d,o.s,o.e)})).filter(q=>q.m);const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
+  if(!ad.length&&!nt.length&&!tt.length&&!dg&&!op.length&&!lim.length)return '';
+  return `<div class="strip">${lim.map(q=>`<button class="chip bad" data-open="${esc(q.o.x.id)}">Can't do then: ${esc(q.o.x.title)}, ${esc(q.m)}</button>`).join('')}${op.map(p=>`<button class="chip warn" data-pj="${esc(p.id)}">${esc(p.title)}: off pace for ${esc(short(deadlineOf(p)))} · Fix</button>`).join('')}${dg?`<button class="chip warn" data-dups>${dg} possible duplicate${dg>1?'s':''} · Review</button>`:''}${tt.map(o=>`<button class="chip bad" data-trv="${esc(o.from)}|${esc(o.to)}">Can't make it: ${esc(o.tight)}</button>`).join('')}${ad.sort((a,b)=>(b.x.attention==='background')-(a.x.attention==='background')).map(o=>{const bg=o.x.attention==='background';return `<button class="chip${o.done&&!bg?' done':''}${bg?' ctx':''}" data-open="${esc(o.x.id)}" style="background:light-dark(${catOf(o.x.category).c},var(--card))"><span class="ttl" style="font-weight:600">${esc(o.x.title)}${isSpan(o.x)?' · '+esc(spanLbl(o.x)):''}${o.x.away?' · away':''}${o.x.placeId&&placeOf(o.x.placeId)?' · '+esc(placeOf(o.x.placeId).name):''}</span></button>`}).join('')}${nt.map(o=>`<button class="chip warn" data-sched="${esc(o.x.id)}">Needs a time: ${esc(o.x.title)}</button>`).join('')}</div>`}
 function viewToday(){const d=ui.date,hp=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hp'))||56,L=liturgy(d);
   const t=today(),os=occ(d).filter(o=>o.x.attention!=='background'),n=os.filter(o=>o.done).length;
   return `<div class="datebar"><button class="nav" data-dshift="-1" aria-label="Previous day">‹</button><h2>${d===t?'Today':d===addD(t,1)?'Tomorrow':d===addD(t,-1)?'Yesterday':wdS(d)}<small>${nice(d)} · ${esc(L.s)}${os.length?` · ${n} of ${os.length} done`:''}</small></h2>${d!==t?'<button class="btn sm" data-dtoday>Today</button>':'<button class="btn sm" data-morning>Check-in</button>'}<button class="nav" data-dshift="1" aria-label="Next day">›</button></div>
@@ -869,7 +891,7 @@ function taskRow(x,compact){const sc=score(x),c=catOf(x.category),o={x,d:x.date|
   const when=x.date&&x.start?`${short(x.date)} · ${fmtT(x.start)}`:x.date?`${short(x.date)} · no time`:'';
   return `<div class="task${o.done?' done':''}${jd?' justdone':''}" ${!o.done?`draggable="true" data-drag="${esc(x.id)}"`:''}>${ckBtn({...o,d:x.doneDate||x.date||today()},x.title)}
   <div><span class="ttl" data-open="${esc(x.id)}" style="cursor:pointer">${esc(x.title)}</span>
-  <div class="meta">${c.n?`<span class="stkr" style="--c:${c.c}">${esc(c.n)}</span>`:''}${projOf(x.projectId)?`<span class="tag">${esc(projOf(x.projectId).title)}</span>`:''}${o.done?'':sc.why.map(([w,k])=>`<span class="tag ${k}">${esc(w)}</span>`).join('')}${x.effort?`<span class="tag">${esc(x.effort)}</span>`:''}${when?`<span class="tag">${esc(when)}</span>`:''}</div>
+  <div class="meta">${c.n?`<span class="stkr" style="--c:${c.c}">${esc(c.n)}</span>`:''}${pidsOf(x).filter(projOf).slice(1).map(q=>`<span class="tag">${esc(projOf(q).title)}</span>`).join('')}${projOf(x.projectId)?`<span class="tag">${esc(projOf(x.projectId).title)}</span>`:''}${o.done?'':sc.why.map(([w,k])=>`<span class="tag ${k}">${esc(w)}</span>`).join('')}${x.effort?`<span class="tag">${esc(x.effort)}</span>`:''}${when?`<span class="tag">${esc(when)}</span>`:''}</div>
   ${!o.done&&!(x.date&&x.start)?`<div class="row" style="margin-top:6px"><button class="btn sm" data-sched="${esc(x.id)}">Find a time</button><button class="btn sm ghost" data-open="${esc(x.id)}">Set time</button></div>`:''}</div>
   <div class="side">${o.done?'':`<div class="score">${sc.v}<small>score</small></div><button class="pin" data-pin="${esc(x.id)}" aria-pressed="${!!x.pinnedAt}" aria-label="${x.pinnedAt?'Unpin':'Pin to top'}">${PIN}</button>`}</div></div>`}
 function sortedTasks(mode){let ts=openTasks().map(x=>({x,sc:score(x)}));
@@ -891,7 +913,7 @@ function viewMore(){const p=prefs(),L=liturgy(today()),cs=cats();
   <p class="mono" style="margin:10px 0 0">You can always scroll to see all 24 hours. Small to-dos (under 30 min) snap to 5 minutes and stack inside their hour.</p>
   <div class="row" style="margin-top:12px"><button class="btn sm pri" data-work>Add work hours</button></div></div>
   <div class="card"><h3>Places &amp; travel</h3><p class="mono" style="margin:0 0 6px">Give events a place and the planner adds drive time between them, starting each day from Home.</p>
-  ${places().map(pl=>`<div class="plrow"><input type="text" value="${esc(pl.name)}" data-pln="${esc(pl.id)}" aria-label="Place name"><input type="text" class="addr" value="${esc(pl.address||'')}" data-pla="${esc(pl.id)}" placeholder="Address (optional, better estimates)" aria-label="Address"><label><input type="radio" name="home" data-home="${esc(pl.id)}" ${p.homeId===pl.id?'checked':''}> Home</label><button class="btn sm ghost bad" data-pldel="${esc(pl.id)}">Remove</button></div>`).join('')||'<p class="mono">No places yet. Add Home first.</p>'}
+  ${places().map(pl=>`<div class="plrow"><input type="text" value="${esc(pl.name)}" data-pln="${esc(pl.id)}" aria-label="Place name"><input type="text" class="addr" value="${esc(pl.address||'')}" data-pla="${esc(pl.id)}" placeholder="Address (optional, better estimates)" aria-label="Address"><label><input type="radio" name="home" data-home="${esc(pl.id)}" ${p.homeId===pl.id?'checked':''}> Home</label><button class="btn sm ghost bad" data-pldel="${esc(pl.id)}">Remove</button><button class="btn sm ghost plh" data-plhrs="${esc(pl.id)}">${pl.hours?'Hours: '+esc(limTxt({placeId:pl.id})):'Set opening hours'}</button></div>`).join('')||'<p class="mono">No places yet. Add Home first.</p>'}
   <div class="plrow"><input type="text" id="pl_n" placeholder="${places().length?'Place name':'Home'}" aria-label="New place name"><input type="text" class="addr" id="pl_a" placeholder="Address (optional)" aria-label="New place address"><span></span><button class="btn sm" data-pladd>Add</button></div>
   <label class="f" style="margin-top:10px;max-width:16em">Arrive early by<select id="p_buf">${[0,5,10,15].map(v=>`<option value="${v}" ${p.travelBuffer===v?'selected':''}>${v} min</option>`).join('')}</select></label>
   ${Object.keys(S.meta.routes?.map||{}).length?`<h3 style="margin:14px 0 4px;font-size:16px">Drive times</h3>${Object.entries(S.meta.routes.map).filter(([k])=>k.split('|').every(id=>placeOf(id))).map(([k,r])=>`<div class="rtrow"><span>${k.split('|').map(id=>esc(placeOf(id).name)).join(' ↔ ')} <span class="mono">${r.src==='claude'?'estimate':r.src==='log'?'learned':'yours'}</span></span><input type="number" min="1" value="${r.min}" data-rt="${esc(k)}" aria-label="Minutes"> min</div>`).join('')}`:''}</div>
@@ -950,14 +972,16 @@ function openEditor(id,preset){const ex=id&&S.items[id],x=ex?{...ex,id}:{kind:'t
   <div class="f">Effort${chips('eff',Object.entries(EFF_L),x.effort||'S')}</div>
   <label class="f">Due date<input id="e_due" type="date" value="${esc(x.due||'')}"></label>`:''}
   <div class="grid2"><label class="f">Place<select id="e_pl"><option value="">None (no travel)</option>${places().map(p=>`<option value="${esc(p.id)}" ${x.placeId===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}<option value="__new">New place…</option></select></label><label class="f ${'hide'}" id="e_npw">New place name<input id="e_np" placeholder="e.g. Smile Dental"></label></div>
-  <div class="grid2"><label class="f">Project<select id="e_pj"><option value="">None</option>${projects().filter(p=>p.status!=='done'||p.id===x.projectId).map(p=>`<option value="${esc(p.id)}" ${x.projectId===p.id?'selected':''}>${esc(p.title)}</option>`).join('')}</select></label>
+  ${x.allDay||isSpan(x)?'':`<details class="f" ${x.limit?'open':''}><summary>Limits${x.limit&&limTxt({limit:x.limit})?' · '+esc(limTxt({limit:x.limit})):''}</summary><div class="grid2" style="margin-top:6px"><label class="f">Not before<input id="e_la" type="time" value="${esc(x.limit?.after||'')}"></label><label class="f">Must be done by<input id="e_lb" type="time" value="${esc(x.limit?.before||'')}"></label></div><div class="f">Only on these days (none = any day)<div class="seg" data-seg="ld">${[1,2,3,4,5,6,0].map(d=>`<button type="button" class="chip" data-v="${d}" aria-pressed="${!!(x.limit?.days||[]).includes(d)}">${DNS[d]}</button>`).join('')}</div></div>${x.placeId&&placeOf(x.placeId)?.hours?`<p class="mono" style="margin:4px 0 0">${esc(placeOf(x.placeId).name)} hours: ${esc(limTxt({placeId:x.placeId}))}. Those apply too.</p>`:''}</details>`}
+  <div class="f">Projects (pick any)<div class="seg" data-seg="pjs">${projects().filter(p=>p.status!=='done'||inP(x,p.id)).map(p=>`<button type="button" class="chip" data-v="${esc(p.id)}" aria-pressed="${inP(x,p.id)}">${esc(p.title)}</button>`).join('')||'<span class="mono">No projects yet</span>'}</div></div>
+  <div class="grid2">
   <label class="f">Cavalier link<select id="e_cav">${CAVK.map(([k,l])=>`<option value="${k}" ${(x.cav||'')===k?'selected':''}>${l}</option>`).join('')}</select></label></div>
   ${x.projectId&&isT&&!repeats(x)?`<label class="f">Waits for<select id="e_dep"><option value="">Nothing, can start any time</option>${stepsOf(x.projectId).filter(q=>q.id!==x.id).map(q=>`<option value="${esc(q.id)}" ${x.dependsOn===q.id?'selected':''}>${esc(q.title)}</option>`).join('')}</select></label>`:''}
   <label class="f">Notes<textarea id="e_n" rows="2">${esc(x.notes||'')}</textarea></label>
   <div class="row"><button class="btn pri" type="submit" style="flex:1">Save</button>${ex?`${repeats(x)&&preset?.occ?`<button type="button" class="btn" data-skip>Skip ${esc(short(preset.occ))}</button>`:''}<button type="button" class="btn bad" data-del>Delete</button>`:''}</div></form>`);
   const f=$('#ed');for(const b of f.querySelectorAll('[data-seg="wd"] .chip'))b.setAttribute('aria-pressed',days.includes(+b.dataset.v));
   f.addEventListener('click',e=>{const b=e.target.closest('.chip');if(b&&b.closest('[data-seg]')){const g=b.closest('[data-seg]');
-      if(g.dataset.seg==='wd'){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');return}
+      if(g.dataset.seg==='wd'||g.dataset.seg==='ld'||g.dataset.seg==='pjs'){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');return}
       for(const c of g.querySelectorAll('.chip'))c.setAttribute('aria-pressed','false');b.setAttribute('aria-pressed','true');
       if(g.dataset.seg==='rep')$('#e_wd').classList.toggle('hide',b.dataset.v!=='weekly');
       if(g.dataset.seg==='kind'){const cur=read();openEditor(id,{...cur,kind:b.dataset.v,occ:preset?.occ});if(!id){}}
@@ -972,7 +996,7 @@ function openEditor(id,preset){const ex=id&&S.items[id],x=ex?{...ex,id}:{kind:'t
     const rep=v('rep')||'none',wd=[...f.querySelectorAll('[data-seg="wd"] [aria-pressed=true]')].map(b=>+b.dataset.v);
     return {...x,title:$('#e_t').value.trim(),kind:v('kind')||x.kind,date:$('#e_d').value||null,allDay:$('#e_ad').checked,start:$('#e_s').value||null,end:$('#e_e').value||null,
       repeat:{freq:rep,days:rep==='weekly'?(wd.length?wd:[dow($('#e_d').value||today())]):undefined},category:v('cat')||'',attention:v('att')||'focus',endDate:$('#e_ed')&&$('#e_ed').value&&$('#e_ed').value>($('#e_d').value||'9')?$('#e_ed').value:null,away:!!$('#e_aw')?.checked,
-      importance:f.querySelector('[data-seg="imp"]')?+v('imp'):x.importance,effort:f.querySelector('[data-seg="eff"]')?v('eff'):x.effort,due:$('#e_due')?($('#e_due').value||null):x.due,notes:$('#e_n').value,projectId:$('#e_pj').value||null,parentId:($('#e_pj').value||null)===(x.projectId||null)?(x.parentId||null):null,dependsOn:$('#e_dep')?($('#e_dep').value||null):(x.dependsOn||null),cav:$('#e_cav').value||null,placeId:$('#e_pl').value==='__new'?($('#e_np').value.trim()?'__new:'+$('#e_np').value.trim():null):($('#e_pl').value||null)}}
+      importance:f.querySelector('[data-seg="imp"]')?+v('imp'):x.importance,effort:f.querySelector('[data-seg="eff"]')?v('eff'):x.effort,due:$('#e_due')?($('#e_due').value||null):x.due,notes:$('#e_n').value,...(()=>{const sel=[...f.querySelectorAll('[data-seg="pjs"] [aria-pressed=true]')].map(b=>b.dataset.v),pr=sel.includes(x.projectId)?x.projectId:(sel[0]||null);return {projectId:pr,projectIds:sel.filter(q=>q!==pr),parentId:pr&&pr===x.projectId?(x.parentId||null):null}})(),limit:$('#e_la')?(()=>{const la=$('#e_la').value||null,lb=$('#e_lb').value||null,ld=[...f.querySelectorAll('[data-seg="ld"] [aria-pressed=true]')].map(b=>+b.dataset.v);return la||lb||ld.length?{after:la,before:lb,days:ld.length?ld:null}:null})():(x.limit||null),dependsOn:$('#e_dep')?($('#e_dep').value||null):(x.dependsOn||null),cav:$('#e_cav').value||null,placeId:$('#e_pl').value==='__new'?($('#e_np').value.trim()?'__new:'+$('#e_np').value.trim():null):($('#e_pl').value||null)}}
   f.addEventListener('submit',e=>{e.preventDefault();const d=read();if(!d.title){$('#e_t').focus();return}
     if(d.start&&!d.end)d.end=toT(toM(d.start)+(d.kind==='task'?EFF[d.effort||'S']:60));if(d.start&&d.end&&!d.endDate&&toM(d.end)<=toM(d.start))d.end=toT(Math.min(1440,toM(d.start)+60));
     if(d.placeId&&d.placeId.startsWith('__new:'))d.placeId=ensurePlace(d.placeId.slice(6));
@@ -1046,6 +1070,17 @@ function paceCard(p){const r=paceInfo(p);if(!r)return '';
   ${!r.ok?`<div class="row" style="margin-top:10px"><button class="btn sm pri" data-pace="${esc(p.id)}">Plan to finish by ${esc(short(r.dl))}</button>${sample?`<button class="btn sm" data-paceai="${esc(p.id)}">Ask Claude instead</button>`:''}</div>`:''}</div>`}
 const offPace=()=>projects().filter(p=>{const r=paceInfo(p);return r&&!r.ok});
 
+/* ---------- place opening hours ---------- */
+function plHoursSheet(id){const pl=placeOf(id);if(!pl)return;const H=pl.hours||{};
+  openSheet(`<form id="phw" style="display:grid;gap:12px"><div class="shd"><h2>${esc(pl.name)} hours</h2><button type="button" class="btn sm ghost" data-close>Close</button></div>
+  <p class="mono" style="margin:0">Anything you schedule at ${esc(pl.name)} has to fit inside these hours. Finding times respects them, and the calendar warns you if something doesn't.</p>
+  <div class="grid2"><label class="f">Opens<input id="ph_o" type="time" value="${esc(H.open||'')}"></label><label class="f">Closes<input id="ph_c" type="time" value="${esc(H.close||'')}"></label></div>
+  <div class="f">Open on (none = every day)<div class="seg" id="ph_d">${[1,2,3,4,5,6,0].map(d=>`<button type="button" class="chip" data-v="${d}" aria-pressed="${!!(H.days||[]).includes(d)}">${DNS[d]}</button>`).join('')}</div></div>
+  <div class="row"><button class="btn pri">Save</button>${pl.hours?'<button type="button" class="btn ghost bad" data-phclr>Clear hours</button>':''}</div></form>`);
+  const f=$('#phw');const save=h=>{put('meta','places',{list:places().map(q=>q.id===id?{...q,hours:h}:q)});closeSheet();render()};
+  f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.close!==undefined)return closeSheet();if(b.dataset.phclr!==undefined)return save(null);if(b.closest('#ph_d'))b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')});
+  f.addEventListener('submit',e=>{e.preventDefault();const o=$('#ph_o').value||null,c=$('#ph_c').value||null,d=[...f.querySelectorAll('#ph_d [aria-pressed=true]')].map(b=>+b.dataset.v);save(o||c||d.length?{open:o,close:c,days:d.length?d:null}:null)})}
+
 /* ---------- quick stuff list ---------- */
 function stackSheet(d,h){const st=stacked(d).find(o=>o.stack&&Math.floor(o.s/60)===+h);if(!st){closeSheet();render();return}
   const L=st.stack,n=L.filter(q=>q.done).length,mins=L.reduce((a,q)=>a+(q.e-q.s),0);
@@ -1066,9 +1101,9 @@ function stackSheet(d,h){const st=stacked(d).find(o=>o.stack&&Math.floor(o.s/60)
 const sigW=t=>normT(t).split(' ').filter(w=>w.length>=4&&!/^(with|from|this|that|after|before|work|time|session|daily|weekly)$/.test(w));
 function linkScore(p,x){const pw=new Set([...sigW(p.title),...sigW(p.goal||'')]);return sigW(x.title).filter(w=>pw.has(w)).length}
 function linkSheet(pid,q){const p=S.projects[pid];if(!p)return;const t=today(),qq=String(q||'').toLowerCase();
-  const cand=items().filter(x=>x.projectId!==pid&&!x.hd&&!x.rotation&&x.status!=='dropped'&&(repeats(x)||!x.date||(x.endDate||x.date)>=addD(t,-14))&&(!qq||String(x.title).toLowerCase().includes(qq)));
+  const cand=items().filter(x=>!inP(x,pid)&&!x.hd&&!x.rotation&&x.status!=='dropped'&&(repeats(x)||!x.date||(x.endDate||x.date)>=addD(t,-14))&&(!qq||String(x.title).toLowerCase().includes(qq)));
   const sc=cand.map(x=>({x,s:linkScore(p,x)})),sug=sc.filter(o=>o.s>0).sort((a,b)=>b.s-a.s||ordS(a.x,b.x)).map(o=>o.x),rest=sc.filter(o=>!o.s).map(o=>o.x).sort((a,b)=>(a.projectId?1:0)-(b.projectId?1:0)||ordS(a,b));
-  const row=x=>`<label class="mem" style="cursor:pointer"><input type="checkbox" data-lk="${esc(x.id)}" ${linkScore(p,x)>0&&!qq&&!x.projectId?'checked':''}><div><b>${esc(x.title)}</b><div class="mono">${repeats(x)?esc(repLbl(x))+' · becomes a project habit':esc(whenTxt(x))}${x.kind==='event'?' · event':''}${x.status==='done'?' · done':''}${x.projectId&&projOf(x.projectId)?' · now in '+esc(projOf(x.projectId).title):''}</div></div><span></span></label>`;
+  const row=x=>`<label class="mem" style="cursor:pointer"><input type="checkbox" data-lk="${esc(x.id)}" ${linkScore(p,x)>0&&!qq?'checked':''}><div><b>${esc(x.title)}</b><div class="mono">${repeats(x)?esc(repLbl(x))+' · becomes a project habit':esc(whenTxt(x))}${x.kind==='event'?' · event':''}${x.status==='done'?' · done':''}${pidsOf(x).filter(projOf).length?' · also in '+esc(pidsOf(x).filter(projOf).map(q=>projOf(q).title).join(', ')):''}</div></div><span></span></label>`;
   openSheet(`<form id="lkw" style="display:grid;gap:12px"><div class="shd"><h2>Link items to ${esc(p.title)}</h2><button type="button" class="btn sm ghost" data-close>Close</button></div>
   <input id="lkq" class="inp" placeholder="Search your to-dos and events" value="${esc(q||'')}" aria-label="Search items" autocomplete="off">
   ${sug.length?`<h4 style="margin:0">Looks related</h4><div style="display:grid;gap:4px">${sug.map(row).join('')}</div>`:''}
@@ -1078,8 +1113,8 @@ function linkSheet(pid,q){const p=S.projects[pid];if(!p)return;const t=today(),q
   f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.close!==undefined){e.preventDefault();return closeSheet()}
     if(b.dataset.lkai!==undefined){e.preventDefault();closeSheet();openChat(`Find the to-dos and events on my calendar that belong to my project "${p.title}"${p.goal?' ('+p.goal+')':''} and link them to it (update with projectId ${p.id}). Include repeating ones.`)}});
   f.addEventListener('submit',e=>{e.preventDefault();const ids=[...f.querySelectorAll('[data-lk]:checked')].map(i=>i.dataset.lk);if(!ids.length)return closeSheet();
-    const snap=ids.map(id=>({id,pj:S.items[id].projectId||null}));for(const id of ids)put('items',id,{...S.items[id],projectId:pid,order:S.items[id].order||Date.now()},true);
-    closeSheet();render();toast(`Linked ${ids.length} item${ids.length>1?'s':''} to ${p.title}`,()=>{for(const o of snap)put('items',o.id,{...S.items[o.id],projectId:o.pj},true);render()})})}
+    const snap=ids.map(id=>({id,pj:S.items[id].projectId||null,pjs:S.items[id].projectIds||[]}));for(const id of ids){const x=S.items[id];put('items',id,x.projectId&&projOf(x.projectId)?{...x,projectIds:[...new Set([...(x.projectIds||[]),pid])]}:{...x,projectId:pid,order:x.order||Date.now()},true)}
+    closeSheet();render();toast(`Linked ${ids.length} item${ids.length>1?'s':''} to ${p.title}`,()=>{for(const o of snap)put('items',o.id,{...S.items[o.id],projectId:o.pj,projectIds:o.pjs},true);render()})})}
 
 /* ---------- duplicates ---------- */
 const normT=t=>String(t||'').toLowerCase().replace(/\s·\s.*$/,'').replace(/[^a-z0-9 ]+/g,' ').replace(/\b(the|a|an|my|to|with|at|for|of|on|in)\b/g,' ').replace(/\s+/g,' ').trim();
@@ -1145,10 +1180,10 @@ const projOf=id=>{const p=id&&S.projects[id];return p&&!p.deleted?{...p,id}:null
 const putP=(id,data,quiet)=>put('projects',id,data,quiet);
 const midRect=()=>({left:innerWidth/2-100,top:innerHeight/2-15,width:200,height:30});
 const fmtN=n=>n==null||!isFinite(n)?'–':String(Math.round(n*10)/10);
-const stepsOf=pid=>items().filter(x=>x.projectId===pid&&(x.kind==='task'||x.kind==='event')&&!x.rotation&&!x.hd&&!repeats(x)&&x.status!=='dropped');
+const stepsOf=pid=>items().filter(x=>inP(x,pid)&&(x.kind==='task'||x.kind==='event')&&!x.rotation&&!x.hd&&!repeats(x)&&x.status!=='dropped');
 const linkedN=pid=>stepsOf(pid).length;
 const durH=x=>x.start&&x.end&&toM(x.end)>toM(x.start)?(toM(x.end)-toM(x.start))/60:1;
-const habitsOf=pid=>items().filter(x=>x.projectId===pid&&repeats(x));
+const habitsOf=pid=>items().filter(x=>inP(x,pid)&&repeats(x));
 function parentSet(){const s=new Set();for(const x of Object.values(S.items))if(x&&x.parentId&&!x.deleted&&x.status!=='dropped')s.add(x.parentId);return s}
 const blockedBy=x=>{const d=x.dependsOn&&S.items[x.dependsOn];return d&&!d.deleted&&d.status!=='done'&&d.status!=='dropped'?{...d,id:x.dependsOn}:null};
 const ordS=(a,b)=>(a.date?0:1)-(b.date?0:1)||(a.date&&b.date&&((a.date+(a.start||''))<(b.date+(b.start||''))?-1:(a.date+(a.start||''))>(b.date+(b.start||''))?1:0))||(a.order??a.createdAt??0)-(b.order??b.createdAt??0);
@@ -1171,9 +1206,9 @@ function talked(pid,mid){const p=S.projects[pid],m=(p.rotation?.members||[]).fin
   toast(`Logged a call with ${m.name}`,()=>{setMem(pid,mid,{lastDone:prevL});render()},{label:'Add note',fn:()=>memSheet(pid,mid,true)})}
 function stepDone(id){const x=S.items[id],out={msg:''};if(!x)return out;
   const un=items().filter(y=>y.dependsOn===id&&y.status!=='done');if(un.length)out.msg=`. Unlocked: ${un[0].title}${un.length>1?' and '+(un.length-1)+' more':''}`;
-  logP(x.projectId,'Done: '+x.title);
+  for(const q of pidsOf(x))logP(q,'Done: '+x.title);
   if(x.parentId){const sib=items().filter(y=>y.parentId===x.parentId);const pa=S.items[x.parentId];if(pa&&pa.status!=='done'&&sib.every(y=>y.status==='done'||y.status==='dropped')){put('items',x.parentId,{...pa,status:'done',doneAt:Date.now(),doneDate:today()},true);out.msg+=`. ${pa.title} is complete`}}
-  const pr=projProgress(x.projectId),p=projOf(x.projectId);if(p&&pr&&pr.done===pr.n&&pr.n>1){out.big=true;out.msg=`. Every step of ${p.title} is done!`;out.alt={label:'Mark project done',fn:()=>{putP(p.id,{...S.projects[p.id],status:'done',doneAt:Date.now()})}}}
+  for(const q of pidsOf(x)){const pr=projProgress(q),p=projOf(q);if(p&&pr&&pr.done===pr.n&&pr.n>1){out.big=true;out.msg=`. Every step of ${p.title} is done!`;out.alt={label:'Mark project done',fn:()=>{putP(p.id,{...S.projects[p.id],status:'done',doneAt:Date.now()})}}}}
   return out}
 /* target */
 function tgtSeries(p){const g=p.target||{};const e=(g.entries||[]).slice();
@@ -1405,6 +1440,7 @@ document.addEventListener('click',e=>{
   if(D.trv){const [a,b]=D.trv.split('|');travelSheet(a,b);return}
   if(D.pladd!==undefined){const n=$('#pl_n').value.trim();if(!n)return;const id=ensurePlace(n);const ad=$('#pl_a').value.trim();if(ad)put('meta','places',{list:places().map(p=>p.id===id?{...p,address:ad}:p)},true);if(!prefs().homeId&&/^home$/i.test(n))put('meta','prefs',{...prefs(),homeId:id},true);render();return}
   if(D.pldel){put('meta','places',{list:places().filter(p=>p.id!==D.pldel)});return}
+  if(D.plhrs){plHoursSheet(D.plhrs);return}
   if(D.id&&t.classList.contains('blk')){const it=S.items[D.id];openEditor(D.id,it&&repeats(it)?{occ:D.d}:null);return}
   if(D.cel){const p=prefs(),k=D.cel,c=p.celebrate.includes(k)?p.celebrate.filter(x=>x!==k):[...p.celebrate,k];put('meta','prefs',{...p,celebrate:c});return}
   if(D.sound!==undefined){const p=prefs();put('meta','prefs',{...p,sound:!p.sound});return}
