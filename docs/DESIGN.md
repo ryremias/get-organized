@@ -223,6 +223,7 @@ Tap the circle on an item, or swipe right on the phone, to complete it.
 - `days/<date>.checks.creatine` (and `.sauna`): the creatine and sauna check-ins
 - `workouts/<id>`: `date`, `type` (push/pull/legs/other), `startedAt`, `endedAt`
 - `days/<date>.cardio[]`: type and minutes
+- `days/<date>.weight`: daily weigh-ins, used for weight Targets in Projects (section 17)
 
 **How fitness items appear in the planner:**
 - Habits you create (suggested during setup, never pre-filled), e.g. *Creatine 5 g* (daily), *Workout* (following Cavalier's Push → Pull → Legs → Rest cycle, so the planner shows *Push day* or *Rest day*), and optional *Sauna* and *Cardio*.
@@ -270,7 +271,7 @@ Tap the circle on an item, or swipe right on the phone, to complete it.
 | **3. Claude quick add** | Chat + dictation → clarification chips → proposals → preview cards, stack hours | Type or speak a messy list and get a planned day |
 | **4. Places & travel** | Saved places, routes, auto travel blocks, can't-make-it warnings | See travel time built into your day |
 | **5. Overlap & coach** | Attention levels and lanes, morning summary card (leftovers, energy, re-plan), fit-ins, pairings | Get "what should I do and when" |
-| **5b. Planning & projects** | Plan button (7 days, deadlines, goals), projects with steps and progress | Turn big goals into scheduled steps |
+| **5b. Planning & projects** | Plan button (7 days, deadlines, goals). Projects with Steps (progressive breakdown), Rotation (people cadences), Target (incl. Cavalier weight), Habits, Notes | Break down the basement, keep up with 15 people, track your 15 lb |
 | **6. Energy check-ins** | Check-in scale, propose/approve changes, load learning | Say "I'm overwhelmed" and get a lighter day |
 | **7. Cavalier sync** | Fitness habits, sync scheduled task, Refresh button | Log in Cavalier and watch the planner check itself off |
 
@@ -329,8 +330,83 @@ Start it with the **Plan** button (or "let's plan" in chat). It walks through th
 Everything comes out as one proposal you approve, change in parts, or reject.
 
 ### Goals and projects
-- **Project** `{ id, title, why?, targetDate?, category, steps: [taskId…], status }`
-- You describe a goal ("redo the backyard by April"). Claude suggests a **breakdown into steps**, each with importance, effort and order. You edit the list, then approve it.
-- Steps become normal tasks, ranked and scheduled like any other, with a sticker showing their project.
-- A project card shows a **progress bar**. Finishing a project plays the biggest celebration (all three combined, plus a "Project complete" stamp).
-- Steps can depend on earlier steps ("buy pavers" before "lay patio"). Claude won't schedule a step before the step it depends on.
+Projects are a major feature. See **section 17**.
+
+## 17. Projects: flexible containers
+
+A **project** is anything bigger than a single to-do that you want to see as a whole, open up, and track over time. It might be a renovation, a weight goal, or keeping in touch with 15 people. Instead of fixed project "types", each project is assembled from **building blocks** (modules). Every project gets the same overview page, and its blocks decide what's inside.
+
+### Building blocks
+
+| Block | What it holds | Good for |
+|---|---|---|
+| **Steps** | A nested outline: **phases → steps → sub-steps**, any depth, with order and dependencies | Redo the basement, plan a trip |
+| **Rotation** | A list of people or things, each with its own **cadence** (every 1–4 weeks, or any interval) | Recurring calls with friends and family, rotating chores, rotating date nights |
+| **Target** | A measurable goal: start value → target value by a date, with milestones | Lose 15 lb, read 20 books, save $5k |
+| **Habits** | Recurring tasks that support the project, each with a streak | Creatine daily, 3 workouts a week, 10 min daily tidy |
+| **Notes & log** | Free-form notes, links, decisions, and a dated log of what happened | Contractor quotes, call notes, "why I'm doing this" |
+| **Budget** *(later)* | Estimated vs. spent, per step | Basement materials and labor |
+
+You can **mix blocks** freely, for example:
+- **Redo the basement:** Steps + Notes & log (+ Budget later)
+- **Lose 15 lb:** Target + Habits + Steps
+- **Stay close to family & friends:** Rotation + Notes & log
+
+You describe the project in chat ("I want to lose 15 lb by June"), and Claude proposes which blocks to use and fills them in for you to approve.
+
+### Project page (open it to look inside)
+- **Header:** title, sticker, why it matters, target date, overall progress ring.
+- **Up next:** the next 3 actionable items and when they're scheduled.
+- **Each block** as an expandable section (Steps tree, Rotation list, Target chart, Habit streaks, Notes & log).
+- **On the calendar:** all of the project's upcoming blocks for the next 2 weeks.
+- **History:** everything completed, with dates. It makes the project's progress easy to see.
+- On desktop, the Projects tab shows all projects as cards on a board (Active / Someday / Done). On phone it's a list.
+
+### Steps: break it down over time (progressive breakdown)
+Big projects can't all be planned on day one. The Steps block is built for detail that **grows over time**:
+- Start rough: "Basement → 1. Plan & design, 2. Demo, 3. Framing, 4. Electrical, 5. Drywall, 6. Flooring, 7. Finish."
+- Any step can be **broken down later**. Tap **"Break this down"** and Claude proposes sub-steps, with effort, importance and order, for you to edit and approve.
+- **Automatic nudges:** a step that's too big to schedule (larger than L effort, or vague like "Electrical") gets a ✂ marker. When it's coming up soon, the morning card or planning session asks "Want to break down *Electrical* before you start?"
+- **Dependencies:** "Drywall" waits for "Electrical inspection passed". Blocked steps are greyed out with a 🔒 and never scheduled early.
+- **Progress** counts completed leaf steps, weighted by effort, so finishing a 2-day step counts more than a 5-minute one.
+- Only steps that are **ready** (nothing they depend on is still open) enter the ranked to-do list and get scheduled.
+
+### Rotation: recurring people (and things)
+Built for "15 friends and family, each on their own 1–4 week cadence."
+
+```text
+RotationMember {
+  name, relation?, cadenceDays (7–28, or any),
+  callLength (default 30 min), preferredWindows? ("weekday evenings", "Sun afternoon"),
+  mode: "call" | "video" | "visit" | "text",
+  lastDone, nextDue (= lastDone + cadence), notes, paused?
+}
+```
+- **Scheduling:** members who are due soon get call blocks in free slots that match their preferred windows. Calls are spread out, with a daily and weekly **cap** (e.g. max 2 calls a day, 6 a week) so they don't pile up.
+- **Pairs with travel:** a voice call counts as **Passive**, so Claude can place it during a drive or a walk ("Call Grandma during your 25-min drive home?"). Video and visits count as Focus.
+- **Health at a glance:** each person shows 🟢 on track / 🟡 due this week / 🔴 overdue, plus "last talked 12 days ago".
+- **Log the call:** check it off, and you can jot a quick note ("Sam starting new job Mon"). The note shows before your next call with that person, and Claude can suggest a reminder ("Ask how the new job is going").
+- **They called you?** Tap "We talked" on anyone at any time. It resets their timer and removes their scheduled call.
+- **Missed call:** it shows in the morning leftovers card with ↻ Re-plan as usual, and the person turns 🟡/🔴 until you talk.
+- The same block works for rotating chores, date nights, or anything else "every N weeks per item".
+
+### Target: measurable goals
+- **Fields:** metric name, unit, start value, target value, target date, direction (up or down), and optional milestones (e.g. every 5 lb).
+- **Data source:** manual entries (tap "Log value"), or **Cavalier** for weight. The sync task (section 11) also brings over Cavalier's daily weigh-ins and trend weight, so "Lose 15 lb" updates on its own.
+- **Chart:** actual vs. a straight-line goal pace, with an "on track / behind / ahead" label and the needed rate ("−0.6 lb/week to hit June 1").
+- Hitting a **milestone** plays a celebration, and hitting the **target** plays the full "Project complete" finale.
+
+### Data model additions
+```text
+Project  { id, title, why?, sticker, category, targetDate?, status: "active"|"someday"|"done"|"paused",
+           blocks: ["steps","rotation","target","habits","notes"], createdAt, doneAt? }
+Step     = Item (kind "task") + { projectId, parentId?, order, dependsOn: [itemId…], needsBreakdown? }
+Rotation { projectId, members: [RotationMember…], caps: { perDay, perWeek } }   // one doc per member
+Target   { projectId, metric, unit, start, target, targetDate, direction, milestones[], source: "manual"|"cavalier.weight" }
+Entry    { targetId, date, value, source }
+LogEntry { projectId, at, text, itemId? }
+```
+All project items are ordinary Items underneath. They rank, schedule, stack, celebrate and show up in leftovers exactly like everything else, so no project work is tracked separately.
+
+### Build phase
+Projects get their own phase, **5b. Projects** (Steps + Notes first, then Rotation, then Target + Cavalier weight).
