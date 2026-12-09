@@ -438,6 +438,16 @@ function winOf(x){const L=x.limit||{},P=x.placeId&&placeOf(x.placeId),H=P&&P.hou
   if(ld||hd){days=(ld||[0,1,2,3,4,5,6]).filter(d=>!hd||hd.includes(d));dw=hd&&(!ld||days.length<ld.length)?`${P.name} is open ${hd.map(d=>DNS[d]).join(', ')}`:`only on ${days.map(d=>DNS[d]).join(', ')}`}
   return a==null&&b==null&&!days?null:{a,b,days,aw,bw,dw}}
 function limitIssue(x,d,s,e){const w=winOf(x);if(!w||x.allDay||s==null)return '';if(w.days&&!w.days.includes(dow(d)))return w.dw;if(w.a!=null&&s<w.a)return w.aw;if(w.b!=null&&e>w.b)return w.bw;return ''}
+/* where you are + order of steps */
+function whereIssue(x,d,s,e){if(!x.placeId||x.allDay||s==null)return '';const P=placeOf(x.placeId);
+  for(const o of occ(d)){const y=o.x;if(y.id===x.id||y.attention!=='background'||o.done&&false)continue;
+    if(y.allDay||isSpan(y)&&o.s==null){if(y.placeId&&y.placeId!==x.placeId)return `you're at ${placeOf(y.placeId)?.name||y.title} that day`;continue}
+    if(o.s==null||!(o.s<e&&s<o.e))continue;if(y.placeId===x.placeId)continue;return `you'll be at ${y.placeId&&placeOf(y.placeId)?placeOf(y.placeId).name:y.title} then${P?`, not ${P.name}`:''}`}return ''}
+const depsOf=x=>[...new Set([...(Array.isArray(x.prereqs)?x.prereqs:[]),x.dependsOn].filter(Boolean))].map(id=>S.items[id]?{...S.items[id],id}:null).filter(y=>y&&!y.deleted&&y.status!=='dropped');
+const endAt=y=>y.date&&y.start?{date:y.date,m:toM(y.end)??toM(y.start)+durM(y)}:null;
+function notBeforeOf(x){let nb=null;for(const y of depsOf(x)){if(y.status==='done')continue;const e=endAt(y);if(!e)continue;let m=e.m+(+x.gapMin||0),dt=e.date;while(m>=1440){m-=1440;dt=addD(dt,1)}if(!nb||dt>nb.date||dt===nb.date&&m>nb.m)nb={date:dt,m,t:y.title}}return nb}
+function orderIssue(x,d,s){const nb=notBeforeOf(x);if(!nb||s==null)return '';if(d<nb.date||d===nb.date&&s<nb.m)return `has to come after ${nb.t}${+x.gapMin?` (+${x.gapMin} min)`:''}`;return ''}
+const issueOf=(x,d,s,e)=>limitIssue(x,d,s,e)||whereIssue(x,d,s,e)||orderIssue(x,d,s);
 const limTxt=x=>{const w=winOf(x);if(!w)return '';return [w.a!=null&&w.b!=null?fmtT(toT(w.a))+'–'+fmtT(toT(w.b)):w.a!=null?'after '+fmtT(toT(w.a)):w.b!=null?'by '+fmtT(toT(w.b)):'',w.days?w.days.map(d=>DNS[d]).join('/'):''].filter(Boolean).join(' · ')};
 /* projects: an item can be in several */
 const pidsOf=x=>[...new Set([x.projectId,...(Array.isArray(x.projectIds)?x.projectIds:[])].filter(Boolean))];
@@ -505,13 +515,14 @@ function score(x){
 function openTasks(){const ps=parentSet();return items().filter(x=>x.kind==='task'&&!repeats(x)&&x.status!=='done'&&x.status!=='dropped'&&!ps.has(x.id)&&!blockedBy(x)&&!(x.cav&&isDone(x,x.date)))}
 
 /* overlap layout */
-function layout(os){const fg=os.filter(o=>o.x.attention!=='background').sort((a,b)=>a.s-b.s||b.e-a.e),bg=os.filter(o=>o.x.attention==='background');
+const isBand=x=>x.attention==='background'&&x.kind!=='task';
+function layout(os){const fg=os.filter(o=>!isBand(o.x)).sort((a,b)=>a.s-b.s||b.e-a.e),bg=os.filter(o=>isBand(o.x));
   const out=[];let cl=[],end=-1;const close=()=>{const cols=[];for(const o of cl){let i=cols.findIndex(e=>e<=o.s);if(i<0){i=cols.length;cols.push(0)}cols[i]=o.e;o.col=i}for(const o of cl)o.n=cols.length;out.push(...cl);cl=[]};
   for(const o of fg){if(o.s>=end&&cl.length)close();cl.push(o);end=Math.max(end,o.e)}if(cl.length)close();
-  for(const o of out){if(o.trv){o.conf=!!o.tight||out.some(p=>p!==o&&!p.trv&&p.x.attention==='focus'&&!p.done&&p.s<o.e&&o.s<p.e);continue}o.conf=o.x.attention!=='passive'&&!o.done&&out.some(p=>p!==o&&p.x.attention!=='passive'&&!p.done&&p.s<o.e&&o.s<p.e)}
+  for(const o of out){if(o.trv){o.conf=!!o.tight||out.some(p=>p!==o&&!p.trv&&p.x.attention==='focus'&&!p.done&&p.s<o.e&&o.s<p.e);continue}o.conf=o.x.attention!=='passive'&&o.x.attention!=='background'&&!o.done&&out.some(p=>p!==o&&p.x.attention!=='passive'&&p.x.attention!=='background'&&!p.done&&p.s<o.e&&o.s<p.e)}
   return {fg:out,bg}}
 /* stack small tasks into hour blocks */
-function stacked(d){const all=timed(d),small=all.filter(o=>o.x.kind==='task'&&o.e-o.s<30&&o.x.attention!=='background'),rest=all.filter(o=>!small.includes(o)),by={};
+function stacked(d){const all=timed(d),small=all.filter(o=>o.x.kind==='task'&&o.e-o.s<30),rest=all.filter(o=>!small.includes(o)),by={};
   for(const o of small){const h=Math.floor(o.s/60);(by[h]=by[h]||[]).push(o)}
   for(const [h,list] of Object.entries(by)){if(list.length<2){rest.push(list[0]);continue}rest.push({stack:list.sort((a,b)=>a.s-b.s),s:h*60,e:h*60+60,d,x:{attention:'focus',id:'stk'+h},done:list.every(o=>o.done),key:'stk|'+d+'|'+h})}
   return rest}
@@ -547,11 +558,12 @@ function parseQuick(raw){let t=' '+raw.trim()+' ',date=null,due=null,start=null,
 
 /* ---------- auto place ---------- */
 function autoPlace(x,opt={}){const p=prefs(),dm=opt.dm||(x.start&&x.end?durM(x):EFF[x.effort||'S']),from=opt.from&&opt.from>today()?opt.from:today(),to=opt.to||addD(today(),20),limit=x.due&&x.due>=from?x.due:addD(from,13);
-  const W=winOf(x);
-  for(let d=from;d<=to;d=addD(d,1)){if(awayDay(d))continue;if(W&&W.days&&!W.days.includes(dow(d)))continue;
-    const os=[...timed(d).filter(o=>o.x.id!==x.id&&(o.x.attention!=='background'||o.x.away||opt.bg)&&o.x.attention!=='passive'),...travelFor(d),...(opt.extra||[]).filter(q=>q.date===d).map(q=>({s:q.s,e:q.e,x:{kind:q.small?'task':'event',attention:'focus'}}))];
-    let a=p.viewStart*60;if(d===today())a=Math.max(a,Math.ceil((nowM()+10)/60)*60);let b=p.viewEnd*60;if(W){if(W.a!=null)a=Math.max(a,W.a);if(W.b!=null)b=Math.min(b,W.b)}if(a+dm>b)continue;
-    if(dm<30){const sm=os.filter(o=>o.x.kind==='task'&&o.e-o.s<30);for(const o of sm){const h=Math.floor(o.s/60)*60;if(h<a)continue;const inH=sm.filter(q=>q.s>=h&&q.s<h+60);const last=Math.max(...inH.map(q=>q.e));if(last+dm<=h+60&&last+dm<=b&&last>=a)return {date:d,start:toT(last),end:toT(last+dm)}}}
+  const W=winOf(x),NB=[notBeforeOf(x),opt.after].filter(Boolean).reduce((a,q)=>!a||q.date>a.date||q.date===a.date&&q.m>a.m?q:a,null);
+  for(let d=NB&&NB.date>from?NB.date:from;d<=to;d=addD(d,1)){if(awayDay(d))continue;if(W&&W.days&&!W.days.includes(dow(d)))continue;if(x.placeId&&occ(d).some(o=>o.x.attention==='background'&&(o.x.allDay||o.s==null)&&o.x.placeId&&o.x.placeId!==x.placeId))continue;
+    const os=[...timed(d).filter(o=>o.x.id!==x.id&&(o.x.attention!=='background'||o.x.away||opt.bg||(x.placeId&&o.x.placeId!==x.placeId))&&o.x.attention!=='passive'),...travelFor(d),...(opt.extra||[]).filter(q=>q.date===d).map(q=>({s:q.s,e:q.e,x:{kind:q.small?'task':'event',attention:'focus'}}))];
+    if(x.placeId){for(let k=0;k<os.length;k++){const o=os[k];if(!o.x||o.x.kind==='travel'||o.x.placeId===x.placeId||!(o.x.placeId||o.x.attention==='background'))continue;const tr=o.x.placeId&&placeOf(o.x.placeId)&&placeOf(x.placeId)?route(o.x.placeId,x.placeId).min:20;os[k]={...o,s:o.s-tr,e:o.e+tr}}}
+    let a=p.viewStart*60;if(d===today())a=Math.max(a,Math.ceil((nowM()+10)/60)*60);let b=p.viewEnd*60;if(W){if(W.a!=null)a=Math.max(a,W.a);if(W.b!=null)b=Math.min(b,W.b)}if(NB&&d===NB.date)a=Math.max(a,NB.m);if(a+dm>b)continue;
+    if(dm<30){const sm=os.filter(o=>o.x.kind==='task'&&o.e-o.s<30);for(const o of sm){const h=Math.floor(o.s/60)*60;if(h<a)continue;const inH=sm.filter(q=>q.s>=h&&q.s<h+60);const last=Math.max(...inH.map(q=>q.e));if(last+dm<=h+60&&last+dm<=b&&last>=a&&!os.some(o=>o.s<last+dm&&last<o.e&&!(o.x.kind==='task'&&o.e-o.s<30)))return {date:d,start:toT(last),end:toT(last+dm)}}}
     if(opt.prefer!=null&&opt.prefer>=a&&opt.prefer+dm<=b&&!os.some(o=>o.s<opt.prefer+dm&&opt.prefer<o.e))return {date:d,start:toT(opt.prefer),end:toT(opt.prefer+dm)};
     const step=dm<30?60:Math.min(60,p.snap);
     for(let s=a;s+Math.min(dm,(b-a))<=b;s+=step){const e=s+dm;if(!os.some(o=>o.s<e&&s<o.e&&!(dm<30&&o.x.kind==='task'&&o.e-o.s<30)))return {date:d,start:toT(s),end:toT(e)}}
@@ -619,7 +631,7 @@ const saveChat=m=>put('meta','chat',{msgs:m.slice(-30).map((x,i,a)=>i<a.length-6
 const RE_D=/^\d{4}-\d{2}-\d{2}$/,RE_T=/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
 function ctxData(){const t=today(),days=[];for(let i=-1;i<=7;i++){const d=addD(t,i);for(const o of occ(d))days.push({id:o.x.id,title:o.x.title,kind:o.x.kind,date:d,start:o.x.start||null,end:o.x.end||null,allDay:!!o.x.allDay,endDate:o.x.endDate||undefined,away:o.x.away||undefined,attention:o.x.attention,done:o.done,repeats:repeats(o.x)?o.x.repeat.freq:undefined,category:o.x.category||undefined})}
   return {now:{date:t,weekday:pd(t).toLocaleDateString('en-US',{weekday:'long'}),time:toT(nowM())},season:liturgy(t).s,dayWindow:`${prefs().viewStart}:00-${prefs().viewEnd}:00`,
-    categories:cats().map(c=>({id:c.id,name:c.n})),places:places().map(p=>({name:p.name,home:p.id===prefs().homeId||undefined,hours:p.hours?limTxt({placeId:p.id}):undefined})),calendar:days.slice(0,160).map(o=>{const x=S.items[o.id]||{};return {...o,place:x.placeId?placeOf(x.placeId)?.name:undefined,limit:limTxt(x)||undefined,projectIds:pidsOf(x).length?pidsOf(x):undefined}}),
+    categories:cats().map(c=>({id:c.id,name:c.n})),places:places().map(p=>({name:p.name,home:p.id===prefs().homeId||undefined,hours:p.hours?limTxt({placeId:p.id}):undefined})),calendar:days.slice(0,160).map(o=>{const x=S.items[o.id]||{};return {...o,place:x.placeId?placeOf(x.placeId)?.name:undefined,after:depsOf(x).length?depsOf(x).map(y=>y.id):undefined,gapMin:x.gapMin||undefined,limit:limTxt(x)||undefined,projectIds:pidsOf(x).length?pidsOf(x):undefined}}),
     travel:Array.from({length:8},(_,i)=>addD(t,i)).flatMap(d=>travelFor(d).map(o=>({date:d,start:toT(o.s),end:toT(o.e),from:placeOf(o.from)?.name,to:placeOf(o.to)?.name}))),
     energyHistory:(S.meta.checkins?.list||[]).slice(-10),
     whyThingsSlipped:items().flatMap(x=>Object.entries(x.missedWhy||{}).map(([d,r])=>({title:x.title,date:d,reason:r}))).filter(r=>r.reason&&r.date>=addD(t,-21)).slice(-15),
@@ -646,6 +658,8 @@ Rules:
 - "need" lists what is missing and matters for ranking and scheduling, so the app can ask with tap chips: "importance" (task, not stated or obvious), "effort" (task, not obvious), "due" (only if it sounds deadline-driven but no date was given), "when" (no date/time given). Put a best guess in the field anyway when you can.
 - attention: "passive" for audiobooks, podcasts, music, phone calls done while doing something else; "background" for work hours, shifts, waiting rooms, laundry cycles; otherwise "focus".
 - Background context ("Lauren is in town Thu-Sun", "at Life Teen retreat all weekend", "in Virginia Beach Mon-Wed", "vacation next week", "Mom visiting"): kind "event", attention "background", allDay true unless times are given, date = first day, endDate = last day when it spans days ("all weekend" = Saturday-Sunday, "next week" = Monday-Sunday). With times (retreat Fri 6pm to Sun 2pm): date+start for the first day, endDate+end for the last day, allDay false. away true when the person is away or unavailable (trip, retreat, out of town, vacation); away false when it is only context (someone visiting, in town). place: the city or venue they will be at ("Virginia Beach") when they are away from home, so travel is planned from there. These never need "when", importance or effort.
+- Steps in order (processes like laundry, cooking, projects with stages): make each hands-on step its own add, in the order they happen, and give each step "after":[0-based index of the step(s) it must follow in your actions, or an existing item id] plus "gapMin" for any machine or waiting time that must pass first (wash cycle, drying, paint drying, "at least 90 minutes apart"). Wrap-up steps (fold, put away) come "after" ALL the loads/steps they depend on. Keep hands-on steps short (a 5-minute load is 5 minutes, the machine runs on its own), so other things can happen in between.
+- Where things happen: chores and anything done at the house get "place" set to the person's home place (the place marked home, else "Home"). A step with a place can only be scheduled when the person is actually there: never during their work hours or other timed background events at another place (e.g. "Work at AWS office"), and leave room to get home. If there's a deadline ("before Lauren gets here"), find that event in calendar and finish before it; if it isn't there, ask for the time but still propose the steps in order.
 - Limits: when the person says something can only happen at certain times (a place closes at 6pm, opens at 8, only on weekdays, must be done before noon), put "limit":{"after":"HH:MM"|null,"before":"HH:MM"|null,"days":[0-6]|null} on the add or update (0=Sun). If it's a place's opening hours, ALSO return {"type":"place","name":...,"hours":{"open":"HH:MM","close":"HH:MM","days":[...]}} so it applies to everything there. Never schedule an item outside its limit or its place's hours (calendar items show "limit").
 - An item can belong to several projects: use "projectIds":[...] (e.g. spiritual reading in both a book project and a prayer project).
 - Projects: when an add belongs to an existing project (a reading plan for a book project, prayer for a prayer project, a workout for a fitness project), set its "projectId". When asked to link items to a project, return update actions with "projectId" for each matching existing item.
@@ -680,7 +694,7 @@ function cleanAdd(a){const o={kind:a.kind==='event'?'event':'task',title:String(
   if(a.rotation&&projOf(a.rotation.projectId)&&(S.projects[a.rotation.projectId].rotation?.members||[]).some(m=>m.id===a.rotation.memberId)){o.rotation={projectId:a.rotation.projectId,memberId:a.rotation.memberId};o.projectId=a.rotation.projectId}
   return o}
 function toCards(actions){const out=[];for(const a of Array.isArray(actions)?actions:[]){
-  if(a.type==='add'){const d=cleanAdd(a);if(!d.title)continue;let need=(Array.isArray(a.need)?a.need:[]).filter(n=>['importance','effort','due','when'].includes(n));if(d.kind!=='task')need=need.filter(n=>n==='when');if(d.start||d.allDay)need=need.filter(n=>n!=='when');else if(!need.includes('when'))need.push('when');const du=dupOf(d);out.push({k:'add',st:du?'dropped':'pending',dup:du?`${du.title} · ${whenTxt(du)}`:null,d,need,when:d.date?'date':'best',pairA:Number.isInteger(a.pairWith)?a.pairWith:null,ai:actions.indexOf(a)})}
+  if(a.type==='add'){const d=cleanAdd(a);if(!d.title)continue;let need=(Array.isArray(a.need)?a.need:[]).filter(n=>['importance','effort','due','when'].includes(n));if(d.kind!=='task')need=need.filter(n=>n==='when');if(d.start||d.allDay)need=need.filter(n=>n!=='when');else if(!need.includes('when'))need.push('when');const du=dupOf(d);out.push({k:'add',st:du?'dropped':'pending',dup:du?`${du.title} · ${whenTxt(du)}`:null,d,need,when:d.date?'date':'best',pairA:Number.isInteger(a.pairWith)?a.pairWith:null,ai:actions.indexOf(a),afterA:(Array.isArray(a.after)?a.after:a.after!=null?[a.after]:[]).filter(v=>Number.isInteger(v)),preIds:(Array.isArray(a.after)?a.after:a.after!=null?[a.after]:[]).filter(v=>typeof v==='string'&&S.items[v])});if(isFinite(+a.gapMin)&&+a.gapMin>0)d.gapMin=Math.min(2880,Math.round(+a.gapMin))}
   else if(a.type==='project'&&a.title){const pj=cleanProject(a);out.push({k:'project',st:'pending',p:pj,sum:'New project: '+pj.title})}
   else if(a.type==='place'&&a.name){const H=a.hours&&typeof a.hours==='object'?a.hours:null,hours=H?{open:RE_T.test(H.open||'')?H.open:null,close:RE_T.test(H.close||'')?H.close:null,days:Array.isArray(H.days)&&H.days.length?H.days.map(Number).filter(n=>n>=0&&n<=6):null}:null,hv=hours&&(hours.open||hours.close||hours.days)?hours:null;
     out.push({k:'place',st:'pending',name:String(a.name).slice(0,60),address:String(a.address||'').slice(0,200),hours:hv,sum:(placeByName(a.name)?'Update place ':'Save place ')+a.name+(hv?' · '+[hv.open?'opens '+fmtT(hv.open):'',hv.close?'closes '+fmtT(hv.close):'',hv.days?hv.days.map(d=>DNS[d]).join('/'):''].filter(Boolean).join(', '):'')})}
@@ -689,6 +703,7 @@ function toCards(actions){const out=[];for(const a of Array.isArray(actions)?act
     if(a.type==='complete')out.push({k:'complete',st:'pending',id:a.id,date:RE_D.test(a.date||'')?a.date:(x.date&&!repeats(x)?x.date:today()),sum:x.title});
     if(a.type==='delete')out.push({k:'delete',st:'pending',id:a.id,sum:String(a.summary||x.title).slice(0,160)})}}
   for(const c of out)if(c.pairA!=null){const j=out.findIndex(q=>q.ai===c.pairA&&q!==c&&q.k==='add');c.pair=j>=0?j:null}
+  for(const c of out)if(c.k==='add'){c.after=(c.afterA||[]).map(ai=>out.findIndex(q=>q.ai===ai&&q!==c&&q.k==='add')).filter(j=>j>=0);if(c.preIds&&c.preIds.length)c.d.prereqs=c.preIds;delete c.afterA;delete c.preIds}
   return out}
 function parseJ(t){const m=String(t).match(/\{[\s\S]*\}/);return JSON.parse(m?m[0]:t)}
 async function sendChat(text){text=String(text||'').trim();if(!text||ui.chatBusy)return;if(!sample){toast('Claude is not available in this view.');return}
@@ -696,11 +711,11 @@ async function sendChat(text){text=String(text||'').trim();if(!text||ui.chatBusy
   const hist=msgs.slice(-9,-1).map(m=>`${m.r==='u'?'Person':'Assistant'}: ${m.t}`).join('\n');
   let reply=null,cards=[];
   try{const r=await sample(`${SYS}\n\nData: ${JSON.stringify(ctxData())}\n\nRecent conversation:\n${hist||'(none)'}\n\nPerson's new message: ${JSON.stringify(text)}`,{modelTier:'default',cache:false});
-    const j=parseJ(r.text);reply=String(j.reply||'').trim();cards=toCards(j.actions)}
+    const j=parseJ(r.text);reply=String(j.reply||'').trim();cards=toCards(j.actions);const nf=validateCards(cards);if(nf)reply+=` (I moved ${nf} item${nf>1?'s':''} so ${nf>1?'they fit':'it fits'} where you'll be and the order of steps.)`}
   catch(e){reply=e&&e.code==='rate_limited'?'Claude is busy right now. Try again in a minute.':e&&e.code==='not_granted'?'Claude access was not allowed for this page.':'Sorry, I could not read that. Try again or rephrase.'}
   ui.chatBusy=false;const m2=[...chatMsgs(),{r:'c',t:reply||(cards.length?'Here is what I found.':'Done.'),at:Date.now(),cards:cards.length?cards:undefined}];saveChat(m2);renderChat()}
 const DUE_OPTS=()=>{const t=today(),fri=addD(t,(5-dow(t)+7)%7||7);return [['','None'],[t,'Today'],[addD(t,1),'Tomorrow'],[fri,'Fri'],[addD(fri,7),'Next Fri']]};
-function cardHtml(c,mi,ci){const id=`${mi}:${ci}`,cls=`pc ${c.st==='dropped'?'dropped':c.st==='done'?'done':''}`;
+function cardHtml(c,mi,ci){const mm_cs=chatMsgs()[mi]?.cards||[];const id=`${mi}:${ci}`,cls=`pc ${c.st==='dropped'?'dropped':c.st==='done'?'done':''}`;
   if(c.k!=='add'){const x=S.items[c.id]||{};const lbl={update:'Change',complete:'Mark done',delete:'Delete',place:'Save place',project:'New project'}[c.k];
     return `<div class="${cls}" style="--c:${catOf(x.category).c}"><div class="pt"><span class="tag why">${lbl}</span><span>${esc(c.sum||x.title)}</span></div>${c.k==='project'?`<div class="pw">${esc([c.p.blocks.map(b=>BL[b]).join(', '),c.p.steps.length?'Steps: '+c.p.steps.map(q=>q.title).join('; '):'',c.p.members.length?'People: '+c.p.members.map(m=>m.name).join(', '):'',c.p.target&&c.p.target.goal!=null?`Target: ${c.p.target.goal} ${c.p.target.unit||''}`:''].filter(Boolean).join(' · '))}</div>`:''}${c.k==='update'?`<div class="pw">${esc(Object.entries(c.ch).map(([k,v])=>`${k}: ${k==='start'||k==='end'?fmtT(v):k==='date'||k==='due'?(v?short(v):'none'):typeof v==='object'?JSON.stringify(v):v}`).join(' · '))}</div>`:''}
     <div class="pb">${c.st==='pending'?`<button class="btn sm ghost" data-pdrop="${id}">Skip</button>`:c.st==='done'?'<span class="mono">Applied</span>':`<button class="btn sm ghost" data-pundo="${id}">Undo skip</button>`}</div></div>`}
@@ -709,7 +724,7 @@ function cardHtml(c,mi,ci){const id=`${mi}:${ci}`,cls=`pc ${c.st==='dropped'?'dr
   const row=(f,label,opts,val,extra)=>`<div class="prow${need.includes(f)?' need':''}"><span>${label}${need.includes(f)?' ?':''}</span><div class="seg">${opts.map(([k,l])=>`<button type="button" class="chip" data-pf="${id}" data-f="${f}" data-v="${esc(k)}" aria-pressed="${String(val??'')===String(k)}">${l}</button>`).join('')}${extra||''}</div></div>`;
   const t=today(),satD=addD(t,(6-dow(t)+7)%7);
   return `<div class="${cls}" style="--c:${catOf(d.category).c}"><div class="pt"><span>${esc(d.title)}</span><span class="tag">${task?'To-do':'Event'}</span>${catOf(d.category).n?`<span class="stkr" style="--c:${catOf(d.category).c}">${esc(catOf(d.category).n)}</span>`:''}${d.attention!=='focus'?`<span class="tag">${d.attention}</span>`:''}${d.placeId||d.newPlace?`<span class="tag">at ${esc(placeOf(d.placeId)?.name||d.newPlace)}${d.newPlace&&!d.placeId?' (new)':''}</span>`:''}</div>
-  <div class="pw">${when}${c.paired?` · alongside ${esc(c.paired)}`:''}</div>${c.dup?`<div class="pw" style="color:var(--bad)">Already on your calendar: ${esc(c.dup)}.${c.st==='dropped'?' Skipped so it isn\'t added twice.':''}</div>`:''}
+  <div class="pw">${when}${c.paired?` · alongside ${esc(c.paired)}`:''}</div>${(c.after||[]).length||(c.d.prereqs||[]).length?`<div class="pw">After ${esc([...(c.after||[]).map(j=>mm_cs[j]?.d?.title),...(c.d.prereqs||[]).map(id=>S.items[id]?.title)].filter(Boolean).join(' and '))}${c.d.gapMin?` · wait ${c.d.gapMin} min`:''}</div>`:''}${c.fix?`<div class="pw" style="color:var(--accD)">Moved: ${esc(c.fix)}.</div>`:''}${c.dup?`<div class="pw" style="color:var(--bad)">Already on your calendar: ${esc(c.dup)}.${c.st==='dropped'?' Skipped so it isn\'t added twice.':''}</div>`:''}
   ${pend&&task&&(need.includes('importance')||c.more)?row('importance','Importance',[[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']],d.importance):''}
   ${pend&&task&&(need.includes('effort')||c.more)?row('effort','Effort',Object.keys(EFF).map(k=>[k,k]),d.effort):''}
   ${pend&&task&&(need.includes('due')||c.more)?row('due','Due',DUE_OPTS(),d.due||'',`<input type="date" data-pdate="${id}" data-f="due" value="${esc(d.due||'')}" aria-label="Pick due date">`):''}
@@ -734,20 +749,38 @@ function openChat(prefill){ui.chatOpen=true;openSheet(`<div class="shd"><h2>Plan
 const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 function wireDict(){dict.onFinal(({text})=>{const t=$('#chatIn')||$('#qaIn');if(t){t.value=(t.value?t.value+' ':'')+text;t.dispatchEvent(new Event('input'))}});dict.onState(({state})=>{const b=$('#mic');if(b)b.setAttribute('aria-pressed',state==='listening'),b.style.background=state==='listening'?'var(--acc)':'',b.style.color=state==='listening'?'var(--accI)':''})}
 function setCard(mi,ci,fn){const m=JSON.parse(JSON.stringify(chatMsgs()));const c=m[mi]?.cards?.[ci];if(!c)return;fn(c);saveChat(m);renderChat()}
-function findTimes(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].cards,extra=[];
-  const t=today(),sat=dow(t)===6||dow(t)===0?t:addD(t,(6-dow(t)+7)%7),sun=dow(t)===0?t:addD(sat,1);
-  for(const c of cs)if(c.k==='add'&&c.st==='pending'&&c.d.start&&c.d.date)extra.push({date:c.d.date,s:toM(c.d.start),e:toM(c.d.end),small:c.d.kind==='task'&&toM(c.d.end)-toM(c.d.start)<30});
-  const todo=cs.filter(c=>c.k==='add'&&c.st==='pending'&&!c.d.allDay&&(!c.d.start||c.placed)&&!(c.pair!=null&&cs[c.pair]?.st==='pending')).sort((a,b)=>score(b.d).v-score(a.d).v);
-  for(const c of todo){const opt={extra};if(c.when==='today')opt.from=opt.to=t;else if(c.when==='tomorrow')opt.from=opt.to=addD(t,1);else if(c.when==='weekend'){opt.from=sat;opt.to=sun}else if(c.when==='date'&&c.d.date){opt.from=opt.to=c.d.date}
-    const pl=autoPlace({...c.d,start:null,end:null},opt);if(pl){c.d={...c.d,...pl};c.placed=true;c.noslot=false;extra.push({date:pl.date,s:toM(pl.start),e:toM(pl.end),small:c.d.kind==='task'&&EFF[c.d.effort||'S']<30})}else c.noslot=true}
+function cardEnd(c){const d=c.d;if(!d.date||!d.start)return null;return {date:d.date,m:toM(d.end)??toM(d.start)+durM(d)}}
+function afterOfCard(cs,c){let nb=null;for(const j of c.after||[]){const q=cs[j];if(!q||q.st!=='pending')continue;const e=cardEnd(q);if(!e)return {blocked:true};let m=e.m+(+c.d.gapMin||0),dt=e.date;while(m>=1440){m-=1440;dt=addD(dt,1)}if(!nb||dt>nb.date||dt===nb.date&&m>nb.m)nb={date:dt,m,t:q.d.title}}return nb}
+/* place cards in step order: a card waits for the cards it comes after */
+function placeCards(cs,which){const t=today(),sat=dow(t)===6||dow(t)===0?t:addD(t,(6-dow(t)+7)%7),sun=dow(t)===0?t:addD(sat,1),extra=[];
+  const todo=new Set(cs.map((c,i)=>i).filter(i=>{const c=cs[i];return c.k==='add'&&c.st==='pending'&&!c.d.allDay&&which(c)&&!(c.pair!=null&&cs[c.pair]?.st==='pending')}));
+  for(let i=0;i<cs.length;i++){const c=cs[i];if(c.k==='add'&&c.st==='pending'&&c.d.start&&c.d.date&&!todo.has(i))extra.push({date:c.d.date,s:toM(c.d.start),e:toM(c.d.end),small:c.d.kind==='task'&&toM(c.d.end)-toM(c.d.start)<30})}
+  let guard=0;while(todo.size&&guard++<200){const ready=[...todo].filter(i=>(cs[i].after||[]).every(j=>!todo.has(j)));if(!ready.length){for(const i of todo){cs[i].noslot=true;cs[i].fix='its steps loop back on each other'}break}
+    ready.sort((a,b)=>a-b);const i=ready[0],c=cs[i];todo.delete(i);const A=afterOfCard(cs,c);if(A&&A.blocked){c.noslot=true;continue}
+    const opt={extra,after:A||undefined};if(c.when==='today')opt.from=opt.to=t;else if(c.when==='tomorrow')opt.from=opt.to=addD(t,1);else if(c.when==='weekend'){opt.from=sat;opt.to=sun}else if(c.when==='date'&&c.d.date){opt.from=c.d.date;if(!c.fix&&!A)opt.to=c.d.date}
+    if(A&&opt.to&&A.date>opt.to)delete opt.to;
+    const dm=c.d.start&&c.d.end&&toM(c.d.end)>toM(c.d.start)?toM(c.d.end)-toM(c.d.start):null;
+    const pl=autoPlace({...c.d,start:null,end:null},{...opt,dm:dm||undefined});if(pl){c.d={...c.d,...pl};c.placed=true;c.noslot=false;extra.push({date:pl.date,s:toM(pl.start),e:toM(pl.end),small:c.d.kind==='task'&&(dm||EFF[c.d.effort||'S'])<30})}else c.noslot=true}
   for(const c of cs)if(c.k==='add'&&c.st==='pending'&&c.pair!=null){const q=cs[c.pair];if(q&&q.st==='pending'&&q.d.start){c.d={...c.d,date:q.d.date,start:q.d.start,end:q.d.end};c.placed=true;c.paired=q.d.title}}
-  for(const c of cs)if(c.placed)c.need=(c.need||[]).filter(n=>n!=='when');
-  saveChat(m);renderChat()}
-function applyCards(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].cards,added=[];let n=0;
+  for(const c of cs)if(c.placed)c.need=(c.need||[]).filter(n=>n!=='when')}
+/* check Claude's own times against place, limits and step order; re-place any that break them */
+function validateCards(cs){const bad=new Set();
+  const chk=()=>{let ch=false;for(let i=0;i<cs.length;i++){const c=cs[i];if(c.k!=='add'||c.st!=='pending'||!c.d.start||!c.d.date||bad.has(i))continue;const s0=toM(c.d.start),e0=toM(c.d.end)??s0+30;
+    let why=limitIssue(c.d,c.d.date,s0,e0)||whereIssue({...c.d,id:'__c'+i},c.d.date,s0,e0)||orderIssue(c.d,c.d.date,s0);
+    if(!why){const A=afterOfCard(cs,c);if(A&&!A.blocked&&(c.d.date<A.date||c.d.date===A.date&&s0<A.m))why=`it has to come after ${A.t}${c.d.gapMin?` (+${c.d.gapMin} min)`:''}`;if(A&&A.blocked&&bad.size)why='an earlier step moved'}
+    if(!why&&c.d.placeId){const busy=[...cs.entries()].some(([j,q])=>j!==i&&q.k==='add'&&q.st==='pending'&&q.d.date===c.d.date&&q.d.start&&q.d.attention!=='passive'&&c.d.attention!=='passive'&&toM(q.d.start)<e0&&s0<(toM(q.d.end)??toM(q.d.start)+30)&&!(c.pair===j||q.pair===i));if(busy)why='it overlapped another step'}
+    if(why){bad.add(i);c.fix=why;ch=true}}return ch};
+  while(chk()){}
+  let grow=true;while(grow){grow=false;for(let i=0;i<cs.length;i++)if(!bad.has(i)&&cs[i].k==='add'&&(cs[i].after||[]).some(j=>bad.has(j))){bad.add(i);if(!cs[i].fix)cs[i].fix='an earlier step moved';grow=true}}
+  if(bad.size){for(const i of bad){const c=cs[i];c.keepLen=toM(c.d.end)-toM(c.d.start);c.d={...c.d,start:c.d.start,end:c.d.end}}placeCards(cs,c=>bad.has(cs.indexOf(c)))}
+  return bad.size}
+function findTimes(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].cards;
+  placeCards(cs,c=>!c.d.start||c.placed);saveChat(m);renderChat()}
+function applyCards(mi){const m=JSON.parse(JSON.stringify(chatMsgs())),cs=m[mi].cards,added=[];let n=0;const nid=cs.map(c=>c.k==='add'&&c.st==='pending'?uid():null);
   for(const c of cs){if(c.st!=='pending')continue;
     if(c.k==='project'){createProject(c.p)}
     if(c.k==='place'){const pid=ensurePlace(c.name);if(pid&&c.hours)put('meta','places',{list:places().map(p=>p.id===pid?{...p,hours:c.hours}:p)},true);if(pid&&c.address)put('meta','places',{list:places().map(p=>p.id===pid?{...p,address:c.address}:p)},true)}
-    if(c.k==='add'){const id=uid(),dd={...c.d};if(dd.newPlace&&!dd.placeId)dd.placeId=ensurePlace(dd.newPlace);delete dd.newPlace;put('items',id,{...dd,status:'open',createdAt:Date.now(),source:'claude'},true);added.push(id)}
+    if(c.k==='add'){const id=nid[cs.indexOf(c)],dd={...c.d};const pre=[...(dd.prereqs||[]),...(c.after||[]).map(j=>nid[j]).filter(Boolean)];if(pre.length)dd.prereqs=[...new Set(pre)];else delete dd.prereqs;if(dd.newPlace&&!dd.placeId)dd.placeId=ensurePlace(dd.newPlace);delete dd.newPlace;put('items',id,{...dd,status:'open',createdAt:Date.now(),source:'claude'},true);added.push(id)}
     if(c.k==='update'&&S.items[c.id]){const ch={...c.ch};if(ch.newPlace){ch.placeId=ensurePlace(ch.newPlace);delete ch.newPlace}put('items',c.id,{...S.items[c.id],...ch},true)}
     if(c.k==='delete'&&S.items[c.id])put('items',c.id,{...S.items[c.id],deleted:true},true);
     if(c.k==='complete'&&S.items[c.id]&&!isDone({...S.items[c.id],id:c.id},c.date)){toggleDone(c.id,c.date,$('#pfoot'))}
@@ -854,12 +887,12 @@ function tryClose(){if(!ui.chatOpen)return closeSheet();const n=chatPendingN(),t
   $('#sheetIn').prepend(el);$('#sheetIn').scrollTop=0;el.querySelector('button').focus()}
 
 const ckBtn=(o,lbl)=>`<button class="ck" type="button" data-done="${esc(o.x.id)}" data-d="${esc(o.d||'')}" aria-label="${o.done?'Mark not done':'Mark done'}: ${esc(lbl)}" aria-pressed="${o.done}"></button>`;
-function blockHtml(o,hp,lanesW){const x=o.x,top=o.s/60*hp,h=Math.max((o.e-o.s)/60*hp-2,16),c=catOf(x.category).c;
+function blockHtml(o,hp,lanesW){const x=o.x,top=o.s/60*hp,h=Math.max((o.e-o.s)/60*hp-2,22),c=catOf(x.category).c;
   if(o.stack){return `<div class="blk${o.done?' done':''}" style="--c:${catOf(o.stack[0].x.category).c};--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${Math.max(h,hp>=50?26+o.stack.length*21:h)}px;z-index:3" data-stack="${esc(o.d)}|${Math.floor(o.s/60)}" role="button" tabindex="0" aria-label="Quick stuff, ${o.stack.length} items. Open the list"><div class="bx"><span class="ttl stkh">Quick stuff · ${o.stack.filter(q=>q.done).length}/${o.stack.length} <span aria-hidden="true">›</span></span>
     <ul class="stk">${o.stack.map(q=>`<li class="${q.done?'done':''}${justDone.has(q.key)?' justdone':''}">${ckBtn(q,q.x.title)}<span class="ttl" data-open="${esc(q.x.id)}" style="font-weight:500;font-size:13px">${esc(q.x.title)}</span></li>`).join('')}</ul></div></div>`}
   if(o.trv){const P=placeOf(o.from)||{};return `<div class="blk trv${o.est?' est':''}${o.conf?' conf':''}" style="--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${Math.max(h,14)}px" data-trv="${esc(o.from)}|${esc(o.to)}" title="${esc(o.tight||'')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v2H3zM5 11h14"/><circle cx="7.5" cy="16" r="1.6" fill="currentColor"/><circle cx="16.5" cy="16" r="1.6" fill="currentColor"/></svg><div class="bx"><span class="ttl">${o.conf?'Too tight · ':''}${esc(x.title)} · ${o.min} min${o.est?'*':''}</span>${h>30?`<div class="t2">From ${esc(P.name||'')} · leave ${fmtT(toT(o.s))}</div>`:''}</div></div>`}
-  const li=o.done?'':limitIssue(x,o.d,o.s,o.e);const cls=['blk',x.attention==='background'?'bg':'',x.attention==='passive'?'pas':'',o.done?'done':'',justDone.has(o.key)?'justdone':'',o.conf||li?'conf':''].join(' ');
-  if(x.attention==='background')return `<div class="${cls}" style="--c:${c};top:${top}px;height:${h}px" data-id="${esc(x.id)}" data-d="${o.d}" title="${esc(x.title+(li?' · '+li:''))}"><div class="bx">${isSpan(x)&&o.d!==x.date?'':esc(x.title)}</div>${repeats(x)?'':'<div class="rz"></div>'}</div>`;
+  const li=o.done?'':issueOf(x,o.d,o.s,o.e);const cls=['blk',isBand(x)?'bg':x.attention==='background'?'pas':'',x.attention==='passive'?'pas':'',o.done?'done':'',justDone.has(o.key)?'justdone':'',o.conf||li?'conf':''].join(' ');
+  if(isBand(x))return `<div class="${cls}" style="--c:${c};top:${top}px;height:${h}px" data-id="${esc(x.id)}" data-d="${o.d}" title="${esc(x.title+(li?' · '+li:''))}"><div class="bx">${isSpan(x)&&o.d!==x.date?'':esc(x.title)}</div>${repeats(x)?'':'<div class="rz"></div>'}</div>`;
   const tm=`${fmtT(x.start)}–${fmtT(toT(o.e))}`,lf=x.cav==='workout'?liftFor(o.d):'';
   return `<div class="${cls}" style="--c:${c};--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${h}px" data-id="${esc(x.id)}" data-d="${o.d}">${ckBtn(o,x.title)}<div class="bx"><span class="ttl">${esc(x.title)}${lf?' · '+esc(lf):''}</span>${h>34?`<div class="t2">${tm}${x.attention==='passive'?' · passive':''}${li?' · '+esc(li):o.conf?' · overlaps':''}</div>`:''}</div>${repeats(x)?'':'<div class="rz"></div>'}</div>`}
 function colHtml(d,hp){const p=prefs(),os=[...stacked(d),...travelFor(d)],{fg,bg}=layout(os);let g='';
@@ -871,7 +904,7 @@ const hoursHtml=hp=>`<div class="hrs" style="height:${24*hp}px">${Array.from({le
 function upNext(){const t=today(),n=nowM(),os=[...timed(t),...travelFor(t)].filter(o=>!o.done&&o.x.attention!=='background'&&o.e>n).sort((a,b)=>a.s-b.s);const o=os[0];if(!o)return '';
   if(o.trv){const P=placeOf(o.to)||{};return `<div class="upnext"><b>${o.s<=n?'Leave now':'Leave at '+fmtT(toT(o.s))}</b><span>${o.min} min to ${esc(P.name||'')}${o.arrive?' for '+esc(o.arrive):''}</span></div>`}
   const now=o.s<=n;return `<div class="upnext"><b>${now?'Now':'Up next'}</b><span>${esc(o.x.title)} · ${now?`until ${fmtT(toT(o.e))}`:`${fmtT(o.x.start)}, in ${o.s-n<60?(o.s-n)+' min':Math.round((o.s-n)/6)/10+' h'}`}</span></div>`}
-function dayChips(d){const dg=d===today()?findDups(1).length:0,op=d===today()?offPace():[],lim=timed(d).filter(o=>!o.done&&o.x&&o.x.id&&!o.stack).map(o=>({o,m:limitIssue(o.x,d,o.s,o.e)})).filter(q=>q.m);const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
+function dayChips(d){const dg=d===today()?findDups(1).length:0,op=d===today()?offPace():[],lim=timed(d).filter(o=>!o.done&&o.x&&o.x.id&&!o.stack).map(o=>({o,m:issueOf(o.x,d,o.s,o.e)})).filter(q=>q.m);const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
   if(!ad.length&&!nt.length&&!tt.length&&!dg&&!op.length&&!lim.length)return '';
   return `<div class="strip">${lim.map(q=>`<button class="chip bad" data-open="${esc(q.o.x.id)}">Can't do then: ${esc(q.o.x.title)}, ${esc(q.m)}</button>`).join('')}${op.map(p=>`<button class="chip warn" data-pj="${esc(p.id)}">${esc(p.title)}: off pace for ${esc(short(deadlineOf(p)))} · Fix</button>`).join('')}${dg?`<button class="chip warn" data-dups>${dg} possible duplicate${dg>1?'s':''} · Review</button>`:''}${tt.map(o=>`<button class="chip bad" data-trv="${esc(o.from)}|${esc(o.to)}">Can't make it: ${esc(o.tight)}</button>`).join('')}${ad.sort((a,b)=>(b.x.attention==='background')-(a.x.attention==='background')).map(o=>{const bg=o.x.attention==='background';return `<button class="chip${o.done&&!bg?' done':''}${bg?' ctx':''}" data-open="${esc(o.x.id)}" style="background:light-dark(${catOf(o.x.category).c},var(--card))"><span class="ttl" style="font-weight:600">${esc(o.x.title)}${isSpan(o.x)?' · '+esc(spanLbl(o.x)):''}${o.x.away?' · away':''}${o.x.placeId&&placeOf(o.x.placeId)?' · '+esc(placeOf(o.x.placeId).name):''}</span></button>`}).join('')}${nt.map(o=>`<button class="chip warn" data-sched="${esc(o.x.id)}">Needs a time: ${esc(o.x.title)}</button>`).join('')}</div>`}
 function viewToday(){const d=ui.date,hp=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hp'))||56,L=liturgy(d);
