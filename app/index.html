@@ -144,7 +144,7 @@ button{cursor:pointer}
 .shd{display:flex;align-items:center;gap:8px}
 .shd h2{font:650 22px/1.1 var(--disp);margin:0;flex:1}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(130px + env(safe-area-inset-bottom));z-index:50;background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 14px;display:flex;gap:10px;align-items:center;max-width:calc(100% - 32px);font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-.toast button{background:none;border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);color:var(--bg);border-radius:8px;padding:4px 10px;font-weight:600;min-height:34px}
+.toast button{background:none;border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);color:var(--bg);border-radius:8px;padding:4px 10px;font-weight:600;min-height:34px;white-space:nowrap;flex:none}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60}
 .fxl{position:fixed;inset:0;pointer-events:none;z-index:61;overflow:hidden}
 .stamp{position:absolute;font:700 var(--sz,30px)/1 var(--hand);color:var(--acc);border:3px solid var(--acc);border-radius:8px;padding:2px 10px 0;letter-spacing:.04em;transform:rotate(-12deg);animation:stamp .5s cubic-bezier(.2,1.6,.4,1) both,fadeo .6s 1.3s forwards;mix-blend-mode:multiply;background:color-mix(in srgb,var(--acc) 6%,transparent)}
@@ -411,7 +411,7 @@ async function connect(){
     const slow=setTimeout(()=>{if(!COLS.every(c=>loaded[c]))$('#sync').textContent='Cloud slow · using device copy'},10000);
     for(const col of COLS)base.collection(col).onSnapshot(snap=>{const was=loaded[col],cb=col==='meta'?cavKeys():null;
       for(const d of snap.docs){if(outbox[col+'/'+d.id])continue;const v=d.data(),cur=S[col][d.id];if(!cur||(v.updatedAt||0)>=(cur.updatedAt||0))S[col][d.id]=v}
-      if(!snap.metadata.fromCache)loaded[col]=true;if(COLS.every(c=>loaded[c]))clearTimeout(slow);persist();applyTheme();render();if(cb&&was)cavNew(cb);if(col!=='projects')setTimeout(ensureHolyDays,800);clearTimeout(checkMilestones.t);checkMilestones.t=setTimeout(checkMilestones,600)},
+      if(!snap.metadata.fromCache)loaded[col]=true;if(COLS.every(c=>loaded[c]))clearTimeout(slow);persist();applyTheme();render();if(cb&&was)cavNew(cb);if(col!=='projects'){setTimeout(ensureHolyDays,800);clearTimeout(dedupe.t);dedupe.t=setTimeout(dedupe,1600)}clearTimeout(checkMilestones.t);checkMilestones.t=setTimeout(checkMilestones,600)},
       e=>{errMsg=e&&e.code==='revoked'?'Cloud disconnected':'';syncBadge()});
     flush()}catch(e){online=false;syncBadge()}}
 
@@ -589,6 +589,7 @@ function quickAdd(text){text=String(text||'').trim();if(!text)return;
   if(sample&&/\b(in town|all weekend|all week|retreat|vacation|out of town|trip to|staying (in|at)|visiting)\b|\bin [A-Z][a-z]+/.test(text)){openChat(text);return}
   const it={kind:q.kind,title:q.title,date:q.date,start:q.start,end:q.end,due:q.due,importance:q.importance||(q.kind==='task'?3:null),effort:q.kind==='task'?(q.effort||'S'):null,attention:/\b(audiobook|audio book|podcast|music|listen)/i.test(text)?'passive':'focus',category:'',status:'open',createdAt:Date.now(),repeat:{freq:'none'}};
   for(const pl of places().slice().sort((a,b)=>b.name.length-a.name.length)){const re=new RegExp('\\s(?:at|@|to)\\s+(?:the\\s+)?'+pl.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');if(re.test(' '+it.title)){it.placeId=pl.id;it.title=(' '+it.title).replace(re,'').trim()||it.title;break}}
+  const du=dupOf(it);if(du){toast(`Already on your calendar: ${du.title} · ${whenTxt(du)}`,null,{label:'Add anyway',fn:()=>{put('items',id,{...it,createdAt:Date.now()});const ig={...(S.meta.dupIgnore?.keys||{})};ig[[id,du.id].sort().join('|')]=1;put('meta','dupIgnore',{keys:ig},true)}});return}
   put('items',id,it);
   toast(q.start?`Added ${q.title} · ${short(q.date)} ${fmtT(q.start)}`:`Added ${q.title} to To-dos · needs a time`,null,{label:'Edit',fn:()=>openEditor(id)})}
 
@@ -626,6 +627,7 @@ Rules:
 - "need" lists what is missing and matters for ranking and scheduling, so the app can ask with tap chips: "importance" (task, not stated or obvious), "effort" (task, not obvious), "due" (only if it sounds deadline-driven but no date was given), "when" (no date/time given). Put a best guess in the field anyway when you can.
 - attention: "passive" for audiobooks, podcasts, music, phone calls done while doing something else; "background" for work hours, shifts, waiting rooms, laundry cycles; otherwise "focus".
 - Background context ("Lauren is in town Thu-Sun", "at Life Teen retreat all weekend", "in Virginia Beach Mon-Wed", "vacation next week", "Mom visiting"): kind "event", attention "background", allDay true unless times are given, date = first day, endDate = last day when it spans days ("all weekend" = Saturday-Sunday, "next week" = Monday-Sunday). With times (retreat Fri 6pm to Sun 2pm): date+start for the first day, endDate+end for the last day, allDay false. away true when the person is away or unavailable (trip, retreat, out of town, vacation); away false when it is only context (someone visiting, in town). place: the city or venue they will be at ("Virginia Beach") when they are away from home, so travel is planned from there. These never need "when", importance or effort.
+- Duplicates: before adding, check calendar and openTasks. If the item is already there (same thing, same day/time, even with a different title), do NOT add it again; mention it in reply, or return an update to add missing details. When asked to check for duplicates, return delete actions for the extra copies (keep the one with the most detail: place, notes, exact times) with summary "Duplicate of <title> <day time>", and say what you found.
 - pairWith: when one item is meant to happen during another in this same reply ("listen to my audiobook while doing yard work"), set pairWith on the passive one to the 0-based index of the other action in your actions list. The app schedules them at the same time.
 - importance words: urgent/asap/critical = 5, important/must = 4.
 - Pick a category id from the list when one clearly fits, else "".
@@ -653,7 +655,7 @@ function cleanAdd(a){const o={kind:a.kind==='event'?'event':'task',title:String(
   if(a.rotation&&projOf(a.rotation.projectId)&&(S.projects[a.rotation.projectId].rotation?.members||[]).some(m=>m.id===a.rotation.memberId)){o.rotation={projectId:a.rotation.projectId,memberId:a.rotation.memberId};o.projectId=a.rotation.projectId}
   return o}
 function toCards(actions){const out=[];for(const a of Array.isArray(actions)?actions:[]){
-  if(a.type==='add'){const d=cleanAdd(a);if(!d.title)continue;let need=(Array.isArray(a.need)?a.need:[]).filter(n=>['importance','effort','due','when'].includes(n));if(d.kind!=='task')need=need.filter(n=>n==='when');if(d.start||d.allDay)need=need.filter(n=>n!=='when');else if(!need.includes('when'))need.push('when');out.push({k:'add',st:'pending',d,need,when:d.date?'date':'best',pairA:Number.isInteger(a.pairWith)?a.pairWith:null,ai:actions.indexOf(a)})}
+  if(a.type==='add'){const d=cleanAdd(a);if(!d.title)continue;let need=(Array.isArray(a.need)?a.need:[]).filter(n=>['importance','effort','due','when'].includes(n));if(d.kind!=='task')need=need.filter(n=>n==='when');if(d.start||d.allDay)need=need.filter(n=>n!=='when');else if(!need.includes('when'))need.push('when');const du=dupOf(d);out.push({k:'add',st:du?'dropped':'pending',dup:du?`${du.title} · ${whenTxt(du)}`:null,d,need,when:d.date?'date':'best',pairA:Number.isInteger(a.pairWith)?a.pairWith:null,ai:actions.indexOf(a)})}
   else if(a.type==='project'&&a.title){const pj=cleanProject(a);out.push({k:'project',st:'pending',p:pj,sum:'New project: '+pj.title})}
   else if(a.type==='place'&&a.name){out.push({k:'place',st:'pending',name:String(a.name).slice(0,60),address:String(a.address||'').slice(0,200),sum:'Save place '+a.name})}
   else if((a.type==='update'||a.type==='complete'||a.type==='delete')&&S.items[a.id]&&!S.items[a.id].deleted){const x=S.items[a.id];
@@ -681,7 +683,7 @@ function cardHtml(c,mi,ci){const id=`${mi}:${ci}`,cls=`pc ${c.st==='dropped'?'dr
   const row=(f,label,opts,val,extra)=>`<div class="prow${need.includes(f)?' need':''}"><span>${label}${need.includes(f)?' ?':''}</span><div class="seg">${opts.map(([k,l])=>`<button type="button" class="chip" data-pf="${id}" data-f="${f}" data-v="${esc(k)}" aria-pressed="${String(val??'')===String(k)}">${l}</button>`).join('')}${extra||''}</div></div>`;
   const t=today(),satD=addD(t,(6-dow(t)+7)%7);
   return `<div class="${cls}" style="--c:${catOf(d.category).c}"><div class="pt"><span>${esc(d.title)}</span><span class="tag">${task?'To-do':'Event'}</span>${catOf(d.category).n?`<span class="stkr" style="--c:${catOf(d.category).c}">${esc(catOf(d.category).n)}</span>`:''}${d.attention!=='focus'?`<span class="tag">${d.attention}</span>`:''}${d.placeId||d.newPlace?`<span class="tag">at ${esc(placeOf(d.placeId)?.name||d.newPlace)}${d.newPlace&&!d.placeId?' (new)':''}</span>`:''}</div>
-  <div class="pw">${when}${c.paired?` · alongside ${esc(c.paired)}`:''}</div>
+  <div class="pw">${when}${c.paired?` · alongside ${esc(c.paired)}`:''}</div>${c.dup?`<div class="pw" style="color:var(--bad)">Already on your calendar: ${esc(c.dup)}.${c.st==='dropped'?' Skipped so it isn\'t added twice.':''}</div>`:''}
   ${pend&&task&&(need.includes('importance')||c.more)?row('importance','Importance',[[1,'1'],[2,'2'],[3,'3'],[4,'4'],[5,'5']],d.importance):''}
   ${pend&&task&&(need.includes('effort')||c.more)?row('effort','Effort',Object.keys(EFF).map(k=>[k,k]),d.effort):''}
   ${pend&&task&&(need.includes('due')||c.more)?row('due','Due',DUE_OPTS(),d.due||'',`<input type="date" data-pdate="${id}" data-f="due" value="${esc(d.due||'')}" aria-label="Pick due date">`):''}
@@ -842,9 +844,9 @@ const hoursHtml=hp=>`<div class="hrs" style="height:${24*hp}px">${Array.from({le
 function upNext(){const t=today(),n=nowM(),os=[...timed(t),...travelFor(t)].filter(o=>!o.done&&o.x.attention!=='background'&&o.e>n).sort((a,b)=>a.s-b.s);const o=os[0];if(!o)return '';
   if(o.trv){const P=placeOf(o.to)||{};return `<div class="upnext"><b>${o.s<=n?'Leave now':'Leave at '+fmtT(toT(o.s))}</b><span>${o.min} min to ${esc(P.name||'')}${o.arrive?' for '+esc(o.arrive):''}</span></div>`}
   const now=o.s<=n;return `<div class="upnext"><b>${now?'Now':'Up next'}</b><span>${esc(o.x.title)} · ${now?`until ${fmtT(toT(o.e))}`:`${fmtT(o.x.start)}, in ${o.s-n<60?(o.s-n)+' min':Math.round((o.s-n)/6)/10+' h'}`}</span></div>`}
-function dayChips(d){const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
-  if(!ad.length&&!nt.length&&!tt.length)return '';
-  return `<div class="strip">${tt.map(o=>`<button class="chip bad" data-trv="${esc(o.from)}|${esc(o.to)}">Can't make it: ${esc(o.tight)}</button>`).join('')}${ad.sort((a,b)=>(b.x.attention==='background')-(a.x.attention==='background')).map(o=>{const bg=o.x.attention==='background';return `<button class="chip${o.done&&!bg?' done':''}${bg?' ctx':''}" data-open="${esc(o.x.id)}" style="background:light-dark(${catOf(o.x.category).c},var(--card))"><span class="ttl" style="font-weight:600">${esc(o.x.title)}${isSpan(o.x)?' · '+esc(spanLbl(o.x)):''}${o.x.away?' · away':''}${o.x.placeId&&placeOf(o.x.placeId)?' · '+esc(placeOf(o.x.placeId).name):''}</span></button>`}).join('')}${nt.map(o=>`<button class="chip warn" data-sched="${esc(o.x.id)}">Needs a time: ${esc(o.x.title)}</button>`).join('')}</div>`}
+function dayChips(d){const dg=d===today()?findDups(1).length:0;const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
+  if(!ad.length&&!nt.length&&!tt.length&&!dg)return '';
+  return `<div class="strip">${dg?`<button class="chip warn" data-dups>${dg} possible duplicate${dg>1?'s':''} · Review</button>`:''}${tt.map(o=>`<button class="chip bad" data-trv="${esc(o.from)}|${esc(o.to)}">Can't make it: ${esc(o.tight)}</button>`).join('')}${ad.sort((a,b)=>(b.x.attention==='background')-(a.x.attention==='background')).map(o=>{const bg=o.x.attention==='background';return `<button class="chip${o.done&&!bg?' done':''}${bg?' ctx':''}" data-open="${esc(o.x.id)}" style="background:light-dark(${catOf(o.x.category).c},var(--card))"><span class="ttl" style="font-weight:600">${esc(o.x.title)}${isSpan(o.x)?' · '+esc(spanLbl(o.x)):''}${o.x.away?' · away':''}${o.x.placeId&&placeOf(o.x.placeId)?' · '+esc(placeOf(o.x.placeId).name):''}</span></button>`}).join('')}${nt.map(o=>`<button class="chip warn" data-sched="${esc(o.x.id)}">Needs a time: ${esc(o.x.title)}</button>`).join('')}</div>`}
 function viewToday(){const d=ui.date,hp=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hp'))||56,L=liturgy(d);
   const t=today(),os=occ(d).filter(o=>o.x.attention!=='background'),n=os.filter(o=>o.done).length;
   return `<div class="datebar"><button class="nav" data-dshift="-1" aria-label="Previous day">‹</button><h2>${d===t?'Today':d===addD(t,1)?'Tomorrow':d===addD(t,-1)?'Yesterday':wdS(d)}<small>${nice(d)} · ${esc(L.s)}${os.length?` · ${n} of ${os.length} done`:''}</small></h2>${d!==t?'<button class="btn sm" data-dtoday>Today</button>':'<button class="btn sm" data-morning>Check-in</button>'}<button class="nav" data-dshift="1" aria-label="Next day">›</button></div>
@@ -854,7 +856,7 @@ function emptyHint(){return `<div class="card" style="margin:0 16px 10px"><h3>Yo
 function viewWeek(){const w=ui.wk,days=Array.from({length:7},(_,i)=>addD(w,i)),hp=Math.round((parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hp'))||56)*.78),t=today();
   const end=days[6],lbl=pd(w).getMonth()===pd(end).getMonth()?`${pd(w).toLocaleDateString(undefined,{month:'long'})} ${pd(w).getDate()}–${pd(end).getDate()}`:`${short(w)} – ${short(end)}`;
   const ads=days.map(d=>occ(d).filter(o=>o.x.allDay||o.s==null||(isSpan(o.x)&&o.x.attention==='background')).sort((a,b)=>(isSpan(b.x)?1:0)-(isSpan(a.x)?1:0)||(b.x.attention==='background')-(a.x.attention==='background')));const hasAd=ads.some(a=>a.length);
-  return `<div class="datebar"><button class="nav" data-wshift="-1" aria-label="Previous week">‹</button><h2>${esc(lbl)}<small>${esc(liturgy(w).s)}${liturgy(end).s!==liturgy(w).s?' → '+esc(liturgy(end).s):''}</small></h2>${w!==monday(t)?'<button class="btn sm" data-wtoday>This week</button>':''}<button class="btn sm" data-plan>Plan</button><button class="nav" data-wshift="1" aria-label="Next week">›</button></div>
+  return `<div class="datebar"><button class="nav" data-wshift="-1" aria-label="Previous week">‹</button><h2>${esc(lbl)}<small>${esc(liturgy(w).s)}${liturgy(end).s!==liturgy(w).s?' → '+esc(liturgy(end).s):''}</small></h2>${w!==monday(t)?'<button class="btn sm" data-wtoday>This week</button>':''}${(()=>{const n=findDups(1).length;return n?`<button class="chip warn" data-dups>${n} possible duplicate${n>1?'s':''}</button>`:''})()}<button class="btn sm" data-plan>Plan</button><button class="nav" data-wshift="1" aria-label="Next week">›</button></div>
   <div class="scroller" id="scr" data-k="wk${w}"><div class="wkhead"><div></div><div class="cols" style="grid-template-columns:repeat(7,minmax(0,1fr))">${days.map((d,i)=>`<button class="${d===t?'today':''}" data-goday="${d}"><span>${wdS(d)}</span><b>${pd(d).getDate()}</b>${hasAd?`<div>${ads[i].slice(0,3).map(o=>`<div class="wkad${o.done&&o.x.attention!=='background'?' done':''}${o.x.attention==='background'?' ctx':''}" style="--c:${catOf(o.x.category).c}" title="${esc(o.x.title+(isSpan(o.x)?' · '+spanLbl(o.x):''))}">${o.s==null&&!o.x.allDay?'⏱ ':''}${esc(o.x.title)}</div>`).join('')}${ads[i].length>3?`<div class="wkad" style="--c:var(--card2)">+${ads[i].length-3}</div>`:''}</div>`:''}</button>`).join('')}</div></div>
   <div class="tl wk">${hoursHtml(hp)}<div class="cols" style="grid-template-columns:repeat(7,minmax(0,1fr))">${days.map(d=>colHtml(d,hp)).join('')}</div></div></div>`}
 const PIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg>';
@@ -901,7 +903,7 @@ function viewMore(){const p=prefs(),L=liturgy(today()),cs=cats();
   <div class="card"><h3>Category stickers</h3>${cs.map(c=>`<div class="catrow"><input type="color" value="${esc(c.c)}" data-catc="${esc(c.id)}" aria-label="Colour for ${esc(c.n)}"><input type="text" value="${esc(c.n)}" data-catn="${esc(c.id)}" aria-label="Category name"><button class="btn sm ghost bad" data-catdel="${esc(c.id)}">Remove</button></div>`).join('')}
   <div class="row" style="margin-top:10px"><button class="btn sm" data-catadd>Add category</button></div></div>
   ${cavCard()}
-  <div class="card"><h3>Your data</h3><p class="mono" style="margin:0 0 10px">${items().length} items saved${base?' to your private cloud storage':' on this device'}. Only you can see them.</p><button class="btn sm" data-export>Copy all data as JSON</button></div>
+  <div class="card"><h3>Your data</h3><p class="mono" style="margin:0 0 10px">${items().length} items saved${base?' to your private cloud storage':' on this device'}. Only you can see them.</p><div class="row"><button class="btn sm" data-dups>Check for duplicates</button><button class="btn sm" data-export>Copy all data as JSON</button></div></div>
   <p class="mono">Morning check-in: the Check-in button on Today. Energy check-in any time: the face at the top. Planning session: Plan on the Week or Projects tab.</p></div>`}
 
 function render(force){
@@ -992,6 +994,47 @@ function seasonSheet(){const out=[];let prev=liturgy(today());out.push({d:today(
   openSheet(`<div class="shd"><h2>${esc(out[0].s)}</h2><button class="btn sm ghost" data-close>Close</button></div><p style="margin:0">${esc(out[0].note)}</p>
   <h3 style="font:650 17px var(--disp);margin:6px 0 0">Coming colour changes</h3><ul class="legend">${out.slice(1).map(o=>`<li><span class="sw" style="background:${PAL[o.c].a}"></span><span><b>${esc(short(o.d))}</b> · ${esc(o.s)} · ${esc(PAL[o.c].n)}</span></li>`).join('')}</ul>`);
   $('#sheetIn [data-close]').onclick=closeSheet}
+
+/* ---------- duplicates ---------- */
+const normT=t=>String(t||'').toLowerCase().replace(/\s·\s.*$/,'').replace(/[^a-z0-9 ]+/g,' ').replace(/\b(the|a|an|my|to|with|at|for|of|on|in)\b/g,' ').replace(/\s+/g,' ').trim();
+function simT(a,b){a=normT(a);b=normT(b);if(!a||!b)return 0;const na=a.match(/\d+/g)||[],nb=b.match(/\d+/g)||[];
+  if(a===b)return 3;if(Math.min(a.length,b.length)>=5&&(a.startsWith(b)||b.startsWith(a)))return 2;
+  if(na.length&&nb.length&&na.join()!==nb.join())return 0;
+  const A=new Set(a.split(' ')),B=new Set(b.split(' ')),i=[...A].filter(w=>B.has(w)).length;return i/(A.size+B.size-i)>=0.6?1:0}
+function sameSlot(x,y){if(repeats(x)||repeats(y))return repeats(x)&&repeats(y)&&x.repeat.freq===y.repeat.freq&&(x.start||'')===(y.start||'');
+  if(!x.date&&!y.date)return x.kind==='task'&&y.kind==='task';if(!x.date||!y.date)return false;
+  if(x.date>(y.endDate||y.date)||y.date>(x.endDate||x.date))return false;if(!!x.allDay!==!!y.allDay)return false;
+  if(x.start&&y.start){const s1=toM(x.start),s2=toM(y.start),e1=toM(x.end)??s1+30,e2=toM(y.end)??s2+30;return s1<e2&&s2<e1}
+  return !x.start&&!y.start}
+function dupLevel(x,y){if(x.id===y.id||!!x.hd!==!!y.hd||!!x.rotation!==!!y.rotation)return 0;if(x.status==='done'&&y.status==='done')return 0;if(x.kind!==y.kind&&(x.start||y.start)&&x.start!==y.start)return 0;
+  if(!sameSlot(x,y))return 0;const ig=S.meta.dupIgnore?.keys||{};if(ig[[x.id,y.id].sort().join('|')])return 0;const v=simT(x.title,y.title);return v===3?2:v===2?(x.date===y.date&&(x.start||'')===(y.start||'')&&(x.end||'')===(y.end||'')?2:1):v}
+function findDups(min){const its=items().filter(x=>x.status!=='dropped'&&!(x.date&&x.date<addD(today(),-1)&&!repeats(x))),out=[],seen=new Set();
+  for(const x of its){if(seen.has(x.id))continue;const g=its.filter(y=>!seen.has(y.id)&&y.id!==x.id&&dupLevel(x,y)>=min);if(g.length){const all=[x,...g];all.forEach(z=>seen.add(z.id));out.push(all)}}return out}
+const richness=x=>(x.status==='done'?100:0)+(Object.keys(x.doneOn||{}).length?50:0)+(x.placeId?5:0)+(x.notes?3:0)+(x.start?5:0)+(x.due?2:0)+(x.projectId?4:0)+String(x.title||'').length/20;
+function mergeGroup(g,keepId){const keep=keepId?g.find(x=>x.id===keepId):g.slice().sort((a,b)=>richness(b)-richness(a)||(a.createdAt||0)-(b.createdAt||0)||(a.id<b.id?-1:1))[0];
+  const snap=g.map(x=>({id:x.id,data:JSON.parse(JSON.stringify(S.items[x.id]))}));const k={...S.items[keep.id]};
+  for(const o of g){if(o.id===keep.id)continue;const x=S.items[o.id];
+    for(const f of ['placeId','category','projectId','cav','due','start','end','effort'])if(!k[f]&&x[f])k[f]=x[f];
+    if(x.notes&&!String(k.notes||'').includes(x.notes))k.notes=[k.notes,x.notes].filter(Boolean).join('\n');
+    if(x.importance>(k.importance||0))k.importance=x.importance;if(x.due&&k.due&&x.due<k.due)k.due=x.due;
+    if(x.doneOn)k.doneOn={...x.doneOn,...(k.doneOn||{})};if(x.status==='done'&&k.status!=='done'){k.status='done';k.doneAt=x.doneAt;k.doneDate=x.doneDate}
+    put('items',o.id,{...x,deleted:true,dupOf:keep.id},true)}
+  put('items',keep.id,k,true);return snap}
+function dedupe(quiet){if(base?!(loaded.items&&loaded.meta):online!==false)return [];const gs=findDups(2);if(!gs.length)return [];const snaps=gs.flatMap(g=>mergeGroup(g));
+  render();const n=gs.length,names=gs.map(g=>g[0].title).slice(0,2).join(', ');
+  toast(`Merged ${n} duplicate${n>1?'s':''}: ${names}${n>2?'…':''}`,()=>{for(const s0 of snaps)put('items',s0.id,{...s0.data},true);
+    const ig={...(S.meta.dupIgnore?.keys||{})};for(const g of gs)for(const a of g)for(const b of g)if(a.id<b.id)ig[a.id+'|'+b.id]=1;put('meta','dupIgnore',{keys:ig},true);render()});return gs}
+function dupOf(d,exceptIds){const x={...d,id:'__new',status:'open'};return items().find(y=>!(exceptIds||[]).includes(y.id)&&y.status!=='dropped'&&dupLevel(x,y)>=1)||null}
+const whenTxt=y=>y.date?`${short(y.date)}${y.start?' '+fmtT(y.start):''}`:'in To-dos';
+function dupSheet(){const gs=findDups(1);
+  openSheet(`<div id="dpw" style="display:grid;gap:12px"><div class="shd"><h2>Possible duplicates</h2><button class="btn sm ghost" data-close>Close</button></div>
+  ${gs.length?gs.map((g,gi)=>`<div class="card" style="margin:0"><div style="display:grid;gap:6px">${g.map(x=>`<div class="mem"><span class="dot" style="--c:${catOf(x.category).c}"></span><div><b>${esc(x.title)}</b><div class="mono">${esc(whenTxt(x))}${x.placeId&&placeOf(x.placeId)?' · '+esc(placeOf(x.placeId).name):''}${x.notes?' · has notes':''}</div></div><div class="row"><button class="btn sm" data-dkeep="${gi}|${esc(x.id)}">Keep this one</button></div></div>`).join('')}</div><div class="row" style="margin-top:8px"><button class="btn sm ghost" data-dnot="${gi}">Not duplicates</button></div></div>`).join(''):'<p style="margin:0">No duplicates found. Everything on your calendar is listed once.</p>'}
+  <p class="mono" style="margin:0">Exact copies are merged on their own. These are close matches for you to decide. Keeping one merges details (place, notes, due date) from the others into it.</p>
+  ${sample?'<button class="btn" data-dclaude>Ask Claude to double-check</button>':''}</div>`);
+  $('#dpw').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.close!==undefined)return closeSheet();
+    if(b.dataset.dkeep){const [gi,id]=b.dataset.dkeep.split('|'),g=gs[+gi];const snaps=mergeGroup(g,id);render();toast('Merged into '+S.items[id].title,()=>{for(const s0 of snaps)put('items',s0.id,{...s0.data},true);render()});dupSheet();return}
+    if(b.dataset.dnot){const g=gs[+b.dataset.dnot],ig={...(S.meta.dupIgnore?.keys||{})};for(const a of g)for(const c of g)if(a.id<c.id)ig[a.id+'|'+c.id]=1;put('meta','dupIgnore',{keys:ig},true);dupSheet();render();return}
+    if(b.dataset.dclaude!==undefined){closeSheet();openChat('Double-check my calendar and to-dos for duplicates: the same event or task entered twice (even with slightly different titles), and fix them.')}})}
 
 /* ---------- holy days of obligation (USA) ---------- */
 function holyDays(y){const asc=prefs().ascension||'sun',E=easter(y),ad=(m,d)=>`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`,out=[];
@@ -1277,6 +1320,7 @@ document.addEventListener('click',e=>{
   if(D.catadd!==undefined){const l=cats();put('meta','cats',{list:[...l,{id:uid(),n:'New category',c:'#d9e4c8',o:l.length}]});return}
   if(D.catdel){put('meta','cats',{list:cats().filter(c=>c.id!==D.catdel)});return}
   if(t.id==='enBtn'){energySheet();return}
+  if(D.dups!==undefined){dupSheet();return}
   if(D.plan!==undefined){planSheet();return}
   if(D.cavref!==undefined){cavRefresh();return}
   if(D.cavhab){cavHabit(D.cavhab);return}
@@ -1343,7 +1387,7 @@ document.addEventListener('drop',e=>{const col=e.target.closest&&e.target.closes
   const hp=col.offsetHeight/24,m=(e.clientY-col.getBoundingClientRect().top)/hp*60,dur=x.start&&x.end?durM(x):EFF[x.effort||'S'],sn=dur<30?5:prefs().snap,s=Math.max(0,Math.min(1440-dur,Math.floor(m/sn)*sn)),prev={...x};
   put('items',id,{...x,date:col.dataset.date,start:toT(s),end:toT(s+dur)});toast(`Scheduled ${x.title} · ${fmtT(toT(s))}`,()=>put('items',id,prev))});
 
-applyTheme();render();connect();setTimeout(ensureHolyDays,1500);setInterval(ensureHolyDays,36e5);
+applyTheme();render();connect();setTimeout(ensureHolyDays,1500);setTimeout(()=>{if(online===false)dedupe()},2000);setInterval(ensureHolyDays,36e5);
 }
 </script>
 </body>
