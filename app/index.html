@@ -627,6 +627,7 @@ Rules:
 - "need" lists what is missing and matters for ranking and scheduling, so the app can ask with tap chips: "importance" (task, not stated or obvious), "effort" (task, not obvious), "due" (only if it sounds deadline-driven but no date was given), "when" (no date/time given). Put a best guess in the field anyway when you can.
 - attention: "passive" for audiobooks, podcasts, music, phone calls done while doing something else; "background" for work hours, shifts, waiting rooms, laundry cycles; otherwise "focus".
 - Background context ("Lauren is in town Thu-Sun", "at Life Teen retreat all weekend", "in Virginia Beach Mon-Wed", "vacation next week", "Mom visiting"): kind "event", attention "background", allDay true unless times are given, date = first day, endDate = last day when it spans days ("all weekend" = Saturday-Sunday, "next week" = Monday-Sunday). With times (retreat Fri 6pm to Sun 2pm): date+start for the first day, endDate+end for the last day, allDay false. away true when the person is away or unavailable (trip, retreat, out of town, vacation); away false when it is only context (someone visiting, in town). place: the city or venue they will be at ("Virginia Beach") when they are away from home, so travel is planned from there. These never need "when", importance or effort.
+- Projects: when an add belongs to an existing project (a reading plan for a book project, prayer for a prayer project, a workout for a fitness project), set its "projectId". When asked to link items to a project, return update actions with "projectId" for each matching existing item.
 - Duplicates: before adding, check calendar and openTasks. If the item is already there (same thing, same day/time, even with a different title), do NOT add it again; mention it in reply, or return an update to add missing details. When asked to check for duplicates, return delete actions for the extra copies (keep the one with the most detail: place, notes, exact times) with summary "Duplicate of <title> <day time>", and say what you found.
 - pairWith: when one item is meant to happen during another in this same reply ("listen to my audiobook while doing yard work"), set pairWith on the passive one to the 0-based index of the other action in your actions list. The app schedules them at the same time.
 - importance words: urgent/asap/critical = 5, important/must = 4.
@@ -995,6 +996,25 @@ function seasonSheet(){const out=[];let prev=liturgy(today());out.push({d:today(
   <h3 style="font:650 17px var(--disp);margin:6px 0 0">Coming colour changes</h3><ul class="legend">${out.slice(1).map(o=>`<li><span class="sw" style="background:${PAL[o.c].a}"></span><span><b>${esc(short(o.d))}</b> · ${esc(o.s)} · ${esc(PAL[o.c].n)}</span></li>`).join('')}</ul>`);
   $('#sheetIn [data-close]').onclick=closeSheet}
 
+/* ---------- link items to a project ---------- */
+const sigW=t=>normT(t).split(' ').filter(w=>w.length>=4&&!/^(with|from|this|that|after|before|work|time|session|daily|weekly)$/.test(w));
+function linkScore(p,x){const pw=new Set([...sigW(p.title),...sigW(p.goal||'')]);return sigW(x.title).filter(w=>pw.has(w)).length}
+function linkSheet(pid,q){const p=S.projects[pid];if(!p)return;const t=today(),qq=String(q||'').toLowerCase();
+  const cand=items().filter(x=>x.projectId!==pid&&!x.hd&&!x.rotation&&x.status!=='dropped'&&(repeats(x)||!x.date||(x.endDate||x.date)>=addD(t,-14))&&(!qq||String(x.title).toLowerCase().includes(qq)));
+  const sc=cand.map(x=>({x,s:linkScore(p,x)})),sug=sc.filter(o=>o.s>0).sort((a,b)=>b.s-a.s||ordS(a.x,b.x)).map(o=>o.x),rest=sc.filter(o=>!o.s).map(o=>o.x).sort((a,b)=>(a.projectId?1:0)-(b.projectId?1:0)||ordS(a,b));
+  const row=x=>`<label class="mem" style="cursor:pointer"><input type="checkbox" data-lk="${esc(x.id)}" ${linkScore(p,x)>0&&!qq&&!x.projectId?'checked':''}><div><b>${esc(x.title)}</b><div class="mono">${repeats(x)?esc(repLbl(x))+' · becomes a project habit':esc(whenTxt(x))}${x.kind==='event'?' · event':''}${x.status==='done'?' · done':''}${x.projectId&&projOf(x.projectId)?' · now in '+esc(projOf(x.projectId).title):''}</div></div><span></span></label>`;
+  openSheet(`<form id="lkw" style="display:grid;gap:12px"><div class="shd"><h2>Link items to ${esc(p.title)}</h2><button type="button" class="btn sm ghost" data-close>Close</button></div>
+  <input id="lkq" class="inp" placeholder="Search your to-dos and events" value="${esc(q||'')}" aria-label="Search items" autocomplete="off">
+  ${sug.length?`<h4 style="margin:0">Looks related</h4><div style="display:grid;gap:4px">${sug.map(row).join('')}</div>`:''}
+  <h4 style="margin:0">${sug.length?'Everything else':'Your to-dos and events'}</h4><div style="display:grid;gap:4px;max-height:40vh;overflow:auto">${rest.slice(0,80).map(row).join('')||'<p class="mono" style="margin:0">Nothing else matches.</p>'}</div>
+  <div class="row"><button class="btn pri" data-lkgo>Link selected</button>${sample?'<button type="button" class="btn" data-lkai>Ask Claude to find them</button>':''}</div></form>`);
+  const f=$('#lkw');$('#lkq').addEventListener('input',e=>{clearTimeout(linkSheet.t);const v=e.target.value;linkSheet.t=setTimeout(()=>{linkSheet(pid,v);const i=$('#lkq');i.focus();i.setSelectionRange(v.length,v.length)},250)});
+  f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.close!==undefined){e.preventDefault();return closeSheet()}
+    if(b.dataset.lkai!==undefined){e.preventDefault();closeSheet();openChat(`Find the to-dos and events on my calendar that belong to my project "${p.title}"${p.goal?' ('+p.goal+')':''} and link them to it (update with projectId ${p.id}). Include repeating ones.`)}});
+  f.addEventListener('submit',e=>{e.preventDefault();const ids=[...f.querySelectorAll('[data-lk]:checked')].map(i=>i.dataset.lk);if(!ids.length)return closeSheet();
+    const snap=ids.map(id=>({id,pj:S.items[id].projectId||null}));for(const id of ids)put('items',id,{...S.items[id],projectId:pid,order:S.items[id].order||Date.now()},true);
+    closeSheet();render();toast(`Linked ${ids.length} item${ids.length>1?'s':''} to ${p.title}`,()=>{for(const o of snap)put('items',o.id,{...S.items[o.id],projectId:o.pj},true);render()})})}
+
 /* ---------- duplicates ---------- */
 const normT=t=>String(t||'').toLowerCase().replace(/\s·\s.*$/,'').replace(/[^a-z0-9 ]+/g,' ').replace(/\b(the|a|an|my|to|with|at|for|of|on|in)\b/g,' ').replace(/\s+/g,' ').trim();
 function simT(a,b){a=normT(a);b=normT(b);if(!a||!b)return 0;const na=a.match(/\d+/g)||[],nb=b.match(/\d+/g)||[];
@@ -1053,17 +1073,19 @@ function ensureHolyDays(){if(prefs().holyDays===false)return;if(base?!(loaded.it
 function holyDaysOff(){const t=today();for(const x of items())if(x.hd&&x.date>=t&&!isDone(x,x.date))put('items',x.id,{...S.items[x.id],deleted:true},true);render()}
 
 /* ---------- projects ---------- */
-const BLOCKS=[['steps','Steps'],['rotation','Rotation'],['target','Target'],['habits','Habits'],['notes','Notes']],BL=Object.fromEntries(BLOCKS);
+const BLOCKS=[['steps','Plan & steps'],['rotation','Rotation'],['target','Target'],['habits','Habits'],['notes','Notes']],BL=Object.fromEntries(BLOCKS);
 const projects=()=>Object.entries(S.projects).filter(([,p])=>p&&!p.deleted).map(([id,p])=>({...p,id})).sort((a,b)=>((a.status==='done')-(b.status==='done'))||((a.createdAt||0)-(b.createdAt||0)));
 const projOf=id=>{const p=id&&S.projects[id];return p&&!p.deleted?{...p,id}:null};
 const putP=(id,data,quiet)=>put('projects',id,data,quiet);
 const midRect=()=>({left:innerWidth/2-100,top:innerHeight/2-15,width:200,height:30});
 const fmtN=n=>n==null||!isFinite(n)?'–':String(Math.round(n*10)/10);
-const stepsOf=pid=>items().filter(x=>x.projectId===pid&&x.kind==='task'&&!x.rotation&&!repeats(x)&&x.status!=='dropped');
+const stepsOf=pid=>items().filter(x=>x.projectId===pid&&(x.kind==='task'||x.kind==='event')&&!x.rotation&&!x.hd&&!repeats(x)&&x.status!=='dropped');
+const linkedN=pid=>stepsOf(pid).length;
+const durH=x=>x.start&&x.end&&toM(x.end)>toM(x.start)?(toM(x.end)-toM(x.start))/60:1;
 const habitsOf=pid=>items().filter(x=>x.projectId===pid&&repeats(x));
 function parentSet(){const s=new Set();for(const x of Object.values(S.items))if(x&&x.parentId&&!x.deleted&&x.status!=='dropped')s.add(x.parentId);return s}
 const blockedBy=x=>{const d=x.dependsOn&&S.items[x.dependsOn];return d&&!d.deleted&&d.status!=='done'&&d.status!=='dropped'?{...d,id:x.dependsOn}:null};
-const ordS=(a,b)=>(a.order??a.createdAt??0)-(b.order??b.createdAt??0);
+const ordS=(a,b)=>(a.date?0:1)-(b.date?0:1)||(a.date&&b.date&&((a.date+(a.start||''))<(b.date+(b.start||''))?-1:(a.date+(a.start||''))>(b.date+(b.start||''))?1:0))||(a.order??a.createdAt??0)-(b.order??b.createdAt??0);
 function projProgress(pid){const st=stepsOf(pid),ps=new Set(st.map(x=>x.parentId).filter(Boolean)),lv=st.filter(x=>!ps.has(x.id));return lv.length?{done:lv.filter(x=>x.status==='done').length,n:lv.length}:null}
 function readySteps(pid){const st=stepsOf(pid),ps=new Set(st.map(x=>x.parentId).filter(Boolean));return st.filter(x=>!ps.has(x.id)&&x.status!=='done'&&!blockedBy(x)).sort(ordS)}
 function stepTree(pid){const st=stepsOf(pid),ids=new Set(st.map(x=>x.id)),by={};for(const x of st){const k=x.parentId&&ids.has(x.parentId)?x.parentId:'root';(by[k]=by[k]||[]).push(x)}
@@ -1090,6 +1112,8 @@ function stepDone(id){const x=S.items[id],out={msg:''};if(!x)return out;
 /* target */
 function tgtSeries(p){const g=p.target||{};const e=(g.entries||[]).slice();
   if(g.source==='cavalier'){for(const [d,v] of Object.entries(S.meta.cavalier?.days||{}))if(v&&v.weight!=null&&isFinite(v.weight)&&!e.some(q=>q.date===d))e.push({date:d,v:+v.weight})}
+  if(g.source==='items'){if(g.start==null)return [];const dir=g.goal!=null&&g.goal<g.start?-1:1,by={};for(const x of stepsOf(p.id))if(x.status==='done'){const d=x.doneDate||x.date||today();by[d]=(by[d]||0)+(g.per==='hours'?durH(x):1)}
+    let c=g.start;return Object.keys(by).sort().map(d=>{c=Math.round((c+dir*by[d])*100)/100;return {date:d,v:c}})}
   return e.filter(q=>RE_D.test(q.date)&&isFinite(q.v)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)}
 function tgtCur(p){const s=tgtSeries(p);return s.length?s[s.length-1].v:(p.target?.start??null)}
 function tgtPct(p){const g=p.target||{},c=tgtCur(p);if(g.start==null||g.goal==null||c==null||g.start===g.goal)return null;return Math.max(0,Math.min(1,(g.start-c)/(g.start-g.goal)))}
@@ -1118,30 +1142,30 @@ function projList(){const ps=projects();
   return `<div class="pjh"><h2>Projects</h2><button class="btn sm" data-plan>Plan</button>${sample?'<button class="btn sm" data-pjai>Set up with Claude</button>':''}<button class="btn sm pri" data-pjnew>New project</button></div>
   ${ps.length?`<div class="pjgrid">${ps.map(projCard).join('')}</div>`:`<div class="card"><h3>No projects yet</h3><p style="margin:0 0 10px">Projects are built from blocks. <b>Steps</b> for something like redoing the basement, <b>Rotation</b> for regular calls with friends and family, <b>Target</b> for a number like losing 15 lb, plus <b>Habits</b> and <b>Notes</b>. Mix whichever a project needs.</p><div class="row"><button class="btn sm pri" data-pjnew>New project</button>${sample?'<button class="btn sm" data-pjai>Set one up with Claude</button>':''}</div></div>`}`}
 function projCard(p){const bl=p.blocks||[],pr=projProgress(p.id),ns=readySteps(p.id)[0],lines=[];
-  if(bl.includes('steps'))lines.push(pr?`<div class="bar"><i style="width:${pr.done/pr.n*100}%"></i></div><small class="mono">${pr.done} of ${pr.n} steps${ns?' · Next: '+esc(ns.title):''}</small>`:'<small class="mono">No steps yet</small>');
+  if(bl.includes('steps')||linkedN(p.id))lines.push(pr?`<div class="bar"><i style="width:${pr.done/pr.n*100}%"></i></div><small class="mono">${pr.done} of ${pr.n} steps${ns?' · Next: '+esc(ns.title):''}</small>`:'<small class="mono">No steps yet</small>');
   if(bl.includes('rotation')){const ms=p.rotation?.members||[],st=ms.map(m=>memStatus(p,m)),od=st.filter(q=>q.c==='red').length,soon=st.filter(q=>q.c==='warn').length;lines.push(`<small class="mono">${ms.length} ${ms.length===1?'person':'people'}${od?` · <b style="color:var(--bad)">${od} overdue</b>`:''}${soon?` · ${soon} due soon`:''}</small>`)}
   if(bl.includes('target')){const g=p.target||{},pc=tgtPct(p);lines.push(pc!=null?`<div class="bar"><i style="width:${pc*100}%"></i></div><small class="mono">${fmtN(tgtCur(p))} → ${fmtN(g.goal)} ${esc(g.unit||'')}${esc(paceTxt(p))}</small>`:'<small class="mono">Set a start and goal</small>')}
   if(bl.includes('habits')){const h=habitsOf(p.id);if(h.length)lines.push(`<small class="mono">${h.length} habit${h.length>1?'s':''} · best streak ${Math.max(...h.map(streak))}</small>`)}
   return `<button class="pjc" style="--c:${catOf(p.category).c}" data-pj="${esc(p.id)}"><h3>${esc(p.title)}${p.status==='done'?' <span class="tag">done</span>':''}</h3><div class="row">${bl.map(b=>`<span class="tag">${BL[b]}</span>`).join('')}${p.due?`<span class="tag">by ${esc(short(p.due))}</span>`:''}</div>${lines.join('')}</button>`}
 function projPage(p){const bl=p.blocks||[];
   return `<div class="pjh"><button class="btn sm ghost" data-pjback>‹ All projects</button></div>
-  <div class="pjh"><h2>${esc(p.title)}</h2>${catOf(p.category).n?`<span class="stkr" style="--c:${catOf(p.category).c}">${esc(catOf(p.category).n)}</span>`:''}<button class="btn sm" data-pjedit>Edit</button></div>
+  <div class="pjh"><h2>${esc(p.title)}</h2>${catOf(p.category).n?`<span class="stkr" style="--c:${catOf(p.category).c}">${esc(catOf(p.category).n)}</span>`:''}<button class="btn sm" data-pjedit>Edit</button>${linkedN(p.id)||(p.blocks||[]).includes('steps')?'':'<button class="btn sm" data-plink>Link items</button>'}</div>
   ${p.goal||p.due?`<p style="margin:-6px 0 12px">${esc(p.goal||'')}${p.due?` <span class="tag">by ${esc(short(p.due))}</span>`:''}</p>`:''}
-  ${bl.includes('steps')?stepsBlock(p):''}${bl.includes('rotation')?rotBlock(p):''}${bl.includes('target')?tgtBlock(p):''}${bl.includes('habits')?habBlock(p):''}${bl.includes('notes')?notesBlock(p):''}
+  ${bl.includes('steps')||linkedN(p.id)?stepsBlock(p):''}${bl.includes('rotation')?rotBlock(p):''}${bl.includes('target')?tgtBlock(p):''}${bl.includes('habits')?habBlock(p):''}${bl.includes('notes')?notesBlock(p):''}
   <div class="card"><h3>Blocks</h3><div class="seg">${BLOCKS.map(([k,l])=>`<button class="chip" data-pjblk="${k}" aria-pressed="${bl.includes(k)}">${l}</button>`).join('')}</div><p class="mono" style="margin:8px 0 0">Turn blocks on or off. What's in a block stays saved while it's off.</p>
   <div class="row" style="margin-top:12px">${p.status==='done'?'<button class="btn sm" data-pjreopen>Reopen project</button>':'<button class="btn sm" data-pjdone>Mark project done</button>'}<button class="btn sm ghost bad" data-pjdel>Delete project</button></div></div>`}
 const LOCK='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-function stepsBlock(p){const rows=stepTree(p.id),pr=projProgress(p.id);
-  return `<div class="card"><h3>Steps</h3>${pr?`<div class="bar"><i style="width:${pr.done/pr.n*100}%"></i></div><p class="mono" style="margin:4px 0 6px">${pr.done} of ${pr.n} done</p>`:''}
-  ${rows.map(r=>stepRow(r)).join('')||'<p class="mono">No steps yet. Add the big pieces first; break each one down when you get close to it.</p>'}
+function stepsBlock(p){const rows=stepTree(p.id),pr=projProgress(p.id),t=today(),missed=stepsOf(p.id).filter(x=>x.status!=='done'&&x.date&&(x.endDate||x.date)<t).length,up=stepsOf(p.id).filter(x=>x.status!=='done'&&x.date&&x.date>=t).sort(ordS)[0];
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Plan & steps</h3><button class="btn sm" data-plink>Link items</button></div>${pr?`<div class="bar" style="margin-top:8px"><i style="width:${pr.done/pr.n*100}%"></i></div><p class="mono" style="margin:4px 0 6px">${pr.done} of ${pr.n} done${missed?` · <b style="color:var(--bad)">${missed} missed</b>`:''}${up?` · Next: ${esc(up.title)}, ${esc(short(up.date))}${up.start?' '+fmtT(up.start):''}`:''}</p>`:''}
+  ${rows.map(r=>stepRow(r)).join('')||'<p class="mono">Nothing linked yet. Add steps here, tap Link items to pull in to-dos and events already on your calendar, or pick this project in any item\'s editor.</p>'}
   <form class="row" data-stepf style="margin-top:10px"><input id="stepIn" class="inp" placeholder="Add a step" aria-label="New step" autocomplete="off"><button class="btn sm pri">Add</button></form>
   ${sample&&!rows.length?'<div class="row" style="margin-top:8px"><button class="btn sm" data-brkp>Suggest first steps with Claude</button></div>':''}</div>`}
 function stepRow(r){const x=r.x,b=blockedBy(x),done=x.status==='done',kd=r.kids.length?{d:r.kids.filter(k=>k.status==='done').length,n:r.kids.length}:null;
   const when=x.date&&x.start?`${short(x.date)} · ${fmtT(x.start)}`:x.date?short(x.date):'';
   const first=kd?`<span class="prog" title="Sub-steps done">${kd.d}/${kd.n}</span>`:b&&!done?`<span title="Waiting">${LOCK}</span>`:ckBtn({x,d:x.doneDate||x.date||today(),done},x.title);
   return `<div class="step${done?' done':''}${b&&!done?' lock':''}" style="padding-left:${Math.min(r.dep,4)*22}px">${first}
-  <div><span class="ttl" data-open="${esc(x.id)}">${esc(x.title)}</span><div class="meta">${x.effort&&!kd?`<span class="tag">${esc(x.effort)}</span>`:''}${when&&!done?`<span class="tag">${esc(when)}</span>`:''}${x.due&&!done?`<span class="tag">due ${esc(short(x.due))}</span>`:''}${b&&!done?`<span class="tag">after ${esc(b.title)}</span>`:''}</div></div>
-  <div class="row">${!done&&!kd&&!b&&!(x.date&&x.start)?`<button class="btn sm" data-sched="${esc(x.id)}">Find a time</button>`:''}${!done&&!kd&&sample?`<button class="btn sm ghost" data-brk="${esc(x.id)}">Break down</button>`:''}${!done?`<button class="btn sm ghost" data-sub="${esc(x.id)}" aria-label="Add a sub-step under ${esc(x.title)}" title="Add sub-step">+</button>`:''}</div></div>`}
+  <div><span class="ttl" data-open="${esc(x.id)}">${esc(x.title)}</span><div class="meta">${x.effort&&!kd?`<span class="tag">${esc(x.effort)}</span>`:''}${x.kind==='event'?'<span class="tag">event</span>':''}${when&&!done?`<span class="tag"${x.date<today()?' style="color:var(--bad);border-color:var(--bad)"':''}>${x.date<today()?'missed · ':''}${esc(when)}</span>`:''}${done&&x.date?`<span class="tag">${esc(short(x.doneDate||x.date))}</span>`:''}${x.due&&!done?`<span class="tag">due ${esc(short(x.due))}</span>`:''}${b&&!done?`<span class="tag">after ${esc(b.title)}</span>`:''}</div></div>
+  <div class="row">${!done&&!kd&&x.date&&x.date<today()?`<button class="btn sm" data-sched="${esc(x.id)}">Re-plan</button>`:''}${!done&&!kd&&!b&&!(x.date&&x.start)?`<button class="btn sm" data-sched="${esc(x.id)}">Find a time</button>`:''}${!done&&!kd&&sample?`<button class="btn sm ghost" data-brk="${esc(x.id)}">Break down</button>`:''}${!done?`<button class="btn sm ghost" data-sub="${esc(x.id)}" aria-label="Add a sub-step under ${esc(x.title)}" title="Add sub-step">+</button>`:''}</div></div>`}
 function rotBlock(p){const r=p.rotation||{},ms=(r.members||[]).map(m=>({m,s:memStatus(p,m)})).sort((a,b)=>(a.s.sch?1:0)-(b.s.sch?1:0)||a.s.left-b.s.left);
   return `<div class="card"><h3>Rotation</h3>
   <div class="grid2"><label class="f">Most calls a day<input type="number" min="0" max="10" inputmode="numeric" data-rcap="capDay" value="${r.capDay??''}" placeholder="Your limit"></label><label class="f">Most calls a week<input type="number" min="0" max="50" inputmode="numeric" data-rcap="capWeek" value="${r.capWeek??''}" placeholder="Your limit"></label></div>
@@ -1151,10 +1175,11 @@ function tgtBlock(p){const g=p.target||{},pc=tgtPct(p),hit=p.hit||{};
   return `<div class="card"><h3>Target</h3>
   <div class="grid2"><label class="f">Start<input type="number" step="0.1" inputmode="decimal" data-tg="start" value="${g.start??''}"></label><label class="f">Goal<input type="number" step="0.1" inputmode="decimal" data-tg="goal" value="${g.goal??''}"></label>
   <label class="f">Unit<input data-tg="unit" value="${esc(g.unit||'')}" placeholder="lb"></label><label class="f">Reach it by<input type="date" data-tg="by" value="${esc(g.by||'')}"></label></div>
-  <label class="f" style="margin-top:10px">Progress comes from<select data-tg="source"><option value="manual">Numbers I log here</option><option value="cavalier" ${g.source==='cavalier'?'selected':''}>Cavalier weigh-ins</option></select></label>
+  <label class="f" style="margin-top:10px">Progress comes from<select data-tg="source"><option value="manual">Numbers I log here</option><option value="cavalier" ${g.source==='cavalier'?'selected':''}>Cavalier weigh-ins</option><option value="items" ${g.source==='items'?'selected':''}>Linked items I check off</option></select></label>
+  ${g.source==='items'?`<label class="f" style="margin-top:10px">Each checked-off item counts as<select data-tg="per"><option value="one">1 ${esc(g.unit||'unit')}</option><option value="hours" ${g.per==='hours'?'selected':''}>Its length in hours</option></select></label>`:''}
   ${pc!=null?`<div class="bar" style="margin-top:12px"><i style="width:${pc*100}%"></i></div><p class="mono" style="margin:4px 0 0">Now ${fmtN(tgtCur(p))} ${esc(g.unit||'')} · ${Math.round(pc*100)}% of the way${esc(paceTxt(p))}</p>`:''}
   ${chartSvg(p)}
-  <form class="row" data-tgf><input id="tgIn" class="inp" type="number" step="0.1" inputmode="decimal" placeholder="${g.source==='cavalier'?'Add a number by hand (optional)':"Log today's number"}" aria-label="Log a number"><button class="btn sm">Log</button></form>
+  ${g.source==='items'?`<p class="mono" style="margin:8px 0 0">${stepsOf(p.id).filter(x=>x.status==='done').length} of ${linkedN(p.id)} linked items done. Checking one off moves this target.</p>`:''}<form class="row" data-tgf ${g.source==='items'?'hidden':''}><input id="tgIn" class="inp" type="number" step="0.1" inputmode="decimal" placeholder="${g.source==='cavalier'?'Add a number by hand (optional)':"Log today's number"}" aria-label="Log a number"><button class="btn sm">Log</button></form>
   ${(g.entries||[]).filter(q=>!q.src).sort((a,b)=>a.date<b.date?-1:1).slice(-3).reverse().map(q=>`<div class="mono" style="margin-top:4px">${esc(short(q.date))}: ${fmtN(q.v)} <button class="btn sm ghost" data-tgdel="${esc(q.date)}">Remove</button></div>`).join('')}
   <h4>Milestones</h4>${(g.milestones||[]).map(m=>`<div class="mem"><span class="dot" style="--c:${hit[String(m.v)]?'var(--acc)':'var(--card2)'}" aria-hidden="true"></span><div>${hit[String(m.v)]?'<b>Hit</b> · ':''}${esc(m.label||'')} <span class="mono">${fmtN(m.v)} ${esc(g.unit||'')}${m.by?' · by '+esc(short(m.by)):''}</span></div><div class="row"><button class="btn sm ghost" data-msdel="${esc(String(m.v))}">Remove</button></div></div>`).join('')||'<p class="mono">Set a start and goal and milestones are suggested. Each one celebrates when you hit it.</p>'}
   <form class="row" data-msf style="margin-top:8px"><input id="msV" class="inp" type="number" step="0.1" placeholder="Value" aria-label="Milestone value" style="max-width:7em"><input id="msL" class="inp" placeholder="Label, e.g. First 5 lb" aria-label="Milestone label"><input id="msB" class="inp" type="date" aria-label="By date (optional)" style="max-width:10em"><button class="btn sm">Add</button></form></div>`}
@@ -1341,6 +1366,7 @@ document.addEventListener('click',e=>{
     if(D.memedit){memSheet(pid,D.memedit);return}
     if(D.memadd!==undefined){memSheet(pid,null);return}
     if(D.propose!==undefined){openChat(`Propose calls for my "${pj.title}" rotation over the next 7 days, within my limits.`);return}
+    if(D.plink!==undefined){linkSheet(pid);return}
     if(D.habadd!==undefined){openEditor(null,{kind:'task',projectId:pid,repeat:{freq:'daily'},effort:'XS',category:pj.category||'',date:today()});return}
     if(D.msdel){const g=pj.target||{};putP(pid,{...pj,target:{...g,milestones:(g.milestones||[]).filter(m=>String(m.v)!==D.msdel)}});return}
     if(D.tgdel){const g=pj.target||{};putP(pid,{...pj,target:{...g,entries:(g.entries||[]).filter(q=>q.date!==D.tgdel)}});return}}
@@ -1356,7 +1382,7 @@ document.addEventListener('change',e=>{const t=e.target,p=prefs();
   if(t.dataset.pln||t.dataset.pla){const k=t.dataset.pln||t.dataset.pla;put('meta','places',{list:places().map(q=>q.id===k?{...q,[t.dataset.pln?'name':'address']:t.value.trim()}:q)})}
   if(t.dataset.rt){const [a,b]=t.dataset.rt.split('|');if(+t.value>0)saveRoute(a,b,Math.round(+t.value),'manual')}
   if(t.dataset.rcap&&S.projects[ui.proj]){const pj=S.projects[ui.proj],v=t.value===''?null:Math.max(0,Math.round(+t.value));putP(ui.proj,{...pj,rotation:{...(pj.rotation||{}),[t.dataset.rcap]:v}})}
-  if(t.dataset.tg&&S.projects[ui.proj]){const pj=S.projects[ui.proj],g={...(pj.target||{})},k=t.dataset.tg;let v=t.value;if(k==='start'||k==='goal')v=v===''||!isFinite(+v)?null:+v;g[k]=v||(v===0?0:null);if(k==='source'||k==='unit')g[k]=t.value;if(k==='start'&&!g.startDate)g.startDate=today();if(g.start!=null&&g.goal!=null&&!(g.milestones||[]).length)g.milestones=autoMs(g);putP(ui.proj,{...pj,target:g});checkMilestones()}
+  if(t.dataset.tg&&S.projects[ui.proj]){const pj=S.projects[ui.proj],g={...(pj.target||{})},k=t.dataset.tg;let v=t.value;if(k==='start'||k==='goal')v=v===''||!isFinite(+v)?null:+v;g[k]=v||(v===0?0:null);if(k==='source'||k==='unit'||k==='per')g[k]=t.value;if(k==='start'&&!g.startDate)g.startDate=today();if(g.start!=null&&g.goal!=null&&!(g.milestones||[]).length)g.milestones=autoMs(g);putP(ui.proj,{...pj,target:g});checkMilestones()}
   if(t.dataset.catn||t.dataset.catc){const k=t.dataset.catn||t.dataset.catc;put('meta','cats',{list:cats().map(c=>c.id===k?{...c,[t.dataset.catn?'n':'c']:t.value}:c)})}});
 
 /* ---------- drag to move / resize ---------- */
