@@ -92,6 +92,7 @@ button{cursor:pointer}
 .done .ck,.ck.on{background:var(--acc);border-color:var(--acc)}
 .done .ck::after,.ck.on::after{content:"";width:9px;height:5px;border:2.5px solid var(--accI);border-top:0;border-right:0;transform:translateY(-1px) rotate(-45deg)}
 .blk .ck{width:18px;height:18px;margin-top:1px}
+/*qs*/.stkh{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.qsl li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.qsl .ttl{font-weight:600}
 .stk{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:2px}
 .stk li{display:flex;gap:6px;align-items:center;font-size:13px}
 .stk .ck{width:16px;height:16px;border-width:1.5px}
@@ -819,6 +820,7 @@ function openSheet(html,full){$('#sheetIn').classList.toggle('full',!!full);$('#
 function closeSheet(){ui.morningOpen=false;$('#sheet').classList.add('hide');$('#sheetIn').innerHTML='';$('#sheetIn').classList.remove('full');ui.chatOpen=false;if(ui.backToChat){ui.backToChat=false;openChat()}}
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')tryClose()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').classList.contains('hide'))tryClose()});
+addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t.dataset&&t.dataset.stack){e.preventDefault();const [sd,sh]=t.dataset.stack.split('|');stackSheet(sd,sh)}});
 function chatPendingN(){return chatMsgs().reduce((a,x)=>a+(x.cards||[]).filter(c=>c.st==='pending').length,0)}
 function tryClose(){if(!ui.chatOpen)return closeSheet();const n=chatPendingN(),txt=($('#chatIn')?.value||'').trim();if(!n&&!txt)return closeSheet();
   const old=$('#cfm');if(old){old.querySelector('button')?.focus();return}
@@ -829,7 +831,7 @@ function tryClose(){if(!ui.chatOpen)return closeSheet();const n=chatPendingN(),t
 
 const ckBtn=(o,lbl)=>`<button class="ck" type="button" data-done="${esc(o.x.id)}" data-d="${esc(o.d||'')}" aria-label="${o.done?'Mark not done':'Mark done'}: ${esc(lbl)}" aria-pressed="${o.done}"></button>`;
 function blockHtml(o,hp,lanesW){const x=o.x,top=o.s/60*hp,h=Math.max((o.e-o.s)/60*hp-2,16),c=catOf(x.category).c;
-  if(o.stack){return `<div class="blk${o.done?' done':''}" style="--c:${catOf(o.stack[0].x.category).c};--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${Math.max(h,hp>=50?26+o.stack.length*21:h)}px;z-index:3" data-stack="1"><div class="bx"><span class="ttl">Quick stuff · ${o.stack.length}</span>
+  if(o.stack){return `<div class="blk${o.done?' done':''}" style="--c:${catOf(o.stack[0].x.category).c};--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${Math.max(h,hp>=50?26+o.stack.length*21:h)}px;z-index:3" data-stack="${esc(o.d)}|${Math.floor(o.s/60)}" role="button" tabindex="0" aria-label="Quick stuff, ${o.stack.length} items. Open the list"><div class="bx"><span class="ttl stkh">Quick stuff · ${o.stack.filter(q=>q.done).length}/${o.stack.length} <span aria-hidden="true">›</span></span>
     <ul class="stk">${o.stack.map(q=>`<li class="${q.done?'done':''}${justDone.has(q.key)?' justdone':''}">${ckBtn(q,q.x.title)}<span class="ttl" data-open="${esc(q.x.id)}" style="font-weight:500;font-size:13px">${esc(q.x.title)}</span></li>`).join('')}</ul></div></div>`}
   if(o.trv){const P=placeOf(o.from)||{};return `<div class="blk trv${o.est?' est':''}${o.conf?' conf':''}" style="--l:${o.col/o.n};--w:${1/o.n};top:${top}px;height:${Math.max(h,14)}px" data-trv="${esc(o.from)}|${esc(o.to)}" title="${esc(o.tight||'')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v2H3zM5 11h14"/><circle cx="7.5" cy="16" r="1.6" fill="currentColor"/><circle cx="16.5" cy="16" r="1.6" fill="currentColor"/></svg><div class="bx"><span class="ttl">${o.conf?'Too tight · ':''}${esc(x.title)} · ${o.min} min${o.est?'*':''}</span>${h>30?`<div class="t2">From ${esc(P.name||'')} · leave ${fmtT(toT(o.s))}</div>`:''}</div></div>`}
   const cls=['blk',x.attention==='background'?'bg':'',x.attention==='passive'?'pas':'',o.done?'done':'',justDone.has(o.key)?'justdone':'',o.conf?'conf':''].join(' ');
@@ -995,6 +997,22 @@ function seasonSheet(){const out=[];let prev=liturgy(today());out.push({d:today(
   openSheet(`<div class="shd"><h2>${esc(out[0].s)}</h2><button class="btn sm ghost" data-close>Close</button></div><p style="margin:0">${esc(out[0].note)}</p>
   <h3 style="font:650 17px var(--disp);margin:6px 0 0">Coming colour changes</h3><ul class="legend">${out.slice(1).map(o=>`<li><span class="sw" style="background:${PAL[o.c].a}"></span><span><b>${esc(short(o.d))}</b> · ${esc(o.s)} · ${esc(PAL[o.c].n)}</span></li>`).join('')}</ul>`);
   $('#sheetIn [data-close]').onclick=closeSheet}
+
+/* ---------- quick stuff list ---------- */
+function stackSheet(d,h){const st=stacked(d).find(o=>o.stack&&Math.floor(o.s/60)===+h);if(!st){closeSheet();render();return}
+  const L=st.stack,n=L.filter(q=>q.done).length,mins=L.reduce((a,q)=>a+(q.e-q.s),0);
+  openSheet(`<div id="qsw" style="display:grid;gap:12px"><div class="shd"><h2>Quick stuff</h2><button class="btn sm ghost" data-close>Close</button></div>
+  <p class="mono" style="margin:0">${esc(short(d))} · ${fmtT(toT(h*60))}–${fmtT(toT(h*60+60))} · ${n} of ${L.length} done · about ${mins} min in all</p>
+  <div class="bar"><i style="width:${n/L.length*100}%"></i></div>
+  <ul class="stk qsl">${L.map(q=>`<li class="${q.done?'done':''}">${ckBtn(q,q.x.title)}<div style="flex:1;min-width:0"><span class="ttl">${esc(q.x.title)}</span><div class="mono">${fmtT(toT(q.s))} · ${q.e-q.s} min${q.x.placeId&&placeOf(q.x.placeId)?' · '+esc(placeOf(q.x.placeId).name):''}${q.x.notes?' · '+esc(q.x.notes.slice(0,60)):''}</div></div><button class="btn sm ghost" data-qedit="${esc(q.x.id)}">Edit</button></li>`).join('')}</ul>
+  <form class="row" id="qsAdd"><input id="qsIn" class="inp" placeholder="Add a quick one to this hour" aria-label="Add a quick item to this hour" autocomplete="off"><button class="btn sm pri">Add</button></form></div>`);
+  const w=$('#qsw');w.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
+    if(D.close!==undefined)return closeSheet();
+    if(D.done!==undefined){toggleDone(D.done,D.d||d,b.closest('li'));setTimeout(()=>{if($('#qsw'))stackSheet(d,h)},700);return}
+    if(D.qedit){closeSheet();openEditor(D.qedit);return}});
+  $('#qsAdd').addEventListener('submit',e=>{e.preventDefault();const v=$('#qsIn').value.trim();if(!v)return;
+    const used=L.map(q=>q.e),s0=Math.min(Math.max(...used),h*60+55);put('items',uid(),{kind:'task',title:v,date:d,start:toT(s0),end:toT(Math.min(s0+5,h*60+60)),effort:'XS',importance:2,status:'open',repeat:{freq:'none'},attention:'focus',createdAt:Date.now()});
+    render();stackSheet(d,h);$('#qsIn').focus()})}
 
 /* ---------- link items to a project ---------- */
 const sigW=t=>normT(t).split(' ').filter(w=>w.length>=4&&!/^(with|from|this|that|after|before|work|time|session|daily|weekly)$/.test(w));
@@ -1321,6 +1339,7 @@ document.addEventListener('click',e=>{
   if(suppress){suppress=false;e.stopPropagation();e.preventDefault();return}
   const t=e.target.closest('button,[data-open],[data-id],[data-stack],[data-trv]');if(!t||t.closest('#sheet'))return;const D=t.dataset;
   if(D.done!==undefined){const row=t.closest('.blk,.task,li,.chip')||t;toggleDone(D.done,D.d||today(),row);return}
+  if(D.stack){const [sd,sh]=D.stack.split('|');stackSheet(sd,sh);return}
   if(D.open){const it=S.items[D.open];openEditor(D.open,it&&repeats(it)?{occ:t.closest('[data-d]')?.dataset.d}:null);return}
   if(D.sched){schedule(D.sched);return}
   if(D.pin){const x=S.items[D.pin];put('items',D.pin,{...x,pinnedAt:x.pinnedAt?null:Date.now()});return}
