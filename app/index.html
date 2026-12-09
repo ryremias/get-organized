@@ -530,11 +530,12 @@ function parseQuick(raw){let t=' '+raw.trim()+' ',date=null,due=null,start=null,
   return {title:title||raw.trim(),kind,date,start:start!=null?toT(start):null,end:end!=null?toT(end):null,due,importance:imp,effort:eff}}
 
 /* ---------- auto place ---------- */
-function autoPlace(x,opt={}){const p=prefs(),dm=x.start&&x.end?durM(x):EFF[x.effort||'S'],from=opt.from&&opt.from>today()?opt.from:today(),to=opt.to||addD(today(),20),limit=x.due&&x.due>=from?x.due:addD(from,13);
+function autoPlace(x,opt={}){const p=prefs(),dm=opt.dm||(x.start&&x.end?durM(x):EFF[x.effort||'S']),from=opt.from&&opt.from>today()?opt.from:today(),to=opt.to||addD(today(),20),limit=x.due&&x.due>=from?x.due:addD(from,13);
   for(let d=from;d<=to;d=addD(d,1)){if(awayDay(d))continue;
-    const os=[...timed(d).filter(o=>o.x.id!==x.id&&(o.x.attention!=='background'||o.x.away)&&o.x.attention!=='passive'),...travelFor(d),...(opt.extra||[]).filter(q=>q.date===d).map(q=>({s:q.s,e:q.e,x:{kind:q.small?'task':'event',attention:'focus'}}))];
+    const os=[...timed(d).filter(o=>o.x.id!==x.id&&(o.x.attention!=='background'||o.x.away||opt.bg)&&o.x.attention!=='passive'),...travelFor(d),...(opt.extra||[]).filter(q=>q.date===d).map(q=>({s:q.s,e:q.e,x:{kind:q.small?'task':'event',attention:'focus'}}))];
     let a=p.viewStart*60;if(d===today())a=Math.max(a,Math.ceil((nowM()+10)/60)*60);const b=p.viewEnd*60;
     if(dm<30){const sm=os.filter(o=>o.x.kind==='task'&&o.e-o.s<30);for(const o of sm){const h=Math.floor(o.s/60)*60;if(h<a)continue;const inH=sm.filter(q=>q.s>=h&&q.s<h+60);const last=Math.max(...inH.map(q=>q.e));if(last+dm<=h+60)return {date:d,start:toT(last),end:toT(last+dm)}}}
+    if(opt.prefer!=null&&opt.prefer>=a&&opt.prefer+dm<=b&&!os.some(o=>o.s<opt.prefer+dm&&opt.prefer<o.e))return {date:d,start:toT(opt.prefer),end:toT(opt.prefer+dm)};
     const step=dm<30?60:Math.min(60,p.snap);
     for(let s=a;s+Math.min(dm,(b-a))<=b;s+=step){const e=s+dm;if(!os.some(o=>o.s<e&&s<o.e&&!(dm<30&&o.x.kind==='task'&&o.e-o.s<30)))return {date:d,start:toT(s),end:toT(e)}}
     if(!opt.to&&d>=limit&&d>addD(from,2))break}
@@ -629,6 +630,7 @@ Rules:
 - attention: "passive" for audiobooks, podcasts, music, phone calls done while doing something else; "background" for work hours, shifts, waiting rooms, laundry cycles; otherwise "focus".
 - Background context ("Lauren is in town Thu-Sun", "at Life Teen retreat all weekend", "in Virginia Beach Mon-Wed", "vacation next week", "Mom visiting"): kind "event", attention "background", allDay true unless times are given, date = first day, endDate = last day when it spans days ("all weekend" = Saturday-Sunday, "next week" = Monday-Sunday). With times (retreat Fri 6pm to Sun 2pm): date+start for the first day, endDate+end for the last day, allDay false. away true when the person is away or unavailable (trip, retreat, out of town, vacation); away false when it is only context (someone visiting, in town). place: the city or venue they will be at ("Virginia Beach") when they are away from home, so travel is planned from there. These never need "when", importance or effort.
 - Projects: when an add belongs to an existing project (a reading plan for a book project, prayer for a prayer project, a workout for a fitness project), set its "projectId". When asked to link items to a project, return update actions with "projectId" for each matching existing item.
+- Goal dates: when a project has a due date (or target "by" date), break the remaining work into sessions spread evenly from today to that date so it finishes on time; never schedule a project session after its due date.
 - Duplicates: before adding, check calendar and openTasks. If the item is already there (same thing, same day/time, even with a different title), do NOT add it again; mention it in reply, or return an update to add missing details. When asked to check for duplicates, return delete actions for the extra copies (keep the one with the most detail: place, notes, exact times) with summary "Duplicate of <title> <day time>", and say what you found.
 - pairWith: when one item is meant to happen during another in this same reply ("listen to my audiobook while doing yard work"), set pairWith on the passive one to the 0-based index of the other action in your actions list. The app schedules them at the same time.
 - importance words: urgent/asap/critical = 5, important/must = 4.
@@ -847,9 +849,9 @@ const hoursHtml=hp=>`<div class="hrs" style="height:${24*hp}px">${Array.from({le
 function upNext(){const t=today(),n=nowM(),os=[...timed(t),...travelFor(t)].filter(o=>!o.done&&o.x.attention!=='background'&&o.e>n).sort((a,b)=>a.s-b.s);const o=os[0];if(!o)return '';
   if(o.trv){const P=placeOf(o.to)||{};return `<div class="upnext"><b>${o.s<=n?'Leave now':'Leave at '+fmtT(toT(o.s))}</b><span>${o.min} min to ${esc(P.name||'')}${o.arrive?' for '+esc(o.arrive):''}</span></div>`}
   const now=o.s<=n;return `<div class="upnext"><b>${now?'Now':'Up next'}</b><span>${esc(o.x.title)} · ${now?`until ${fmtT(toT(o.e))}`:`${fmtT(o.x.start)}, in ${o.s-n<60?(o.s-n)+' min':Math.round((o.s-n)/6)/10+' h'}`}</span></div>`}
-function dayChips(d){const dg=d===today()?findDups(1).length:0;const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
-  if(!ad.length&&!nt.length&&!tt.length&&!dg)return '';
-  return `<div class="strip">${dg?`<button class="chip warn" data-dups>${dg} possible duplicate${dg>1?'s':''} · Review</button>`:''}${tt.map(o=>`<button class="chip bad" data-trv="${esc(o.from)}|${esc(o.to)}">Can't make it: ${esc(o.tight)}</button>`).join('')}${ad.sort((a,b)=>(b.x.attention==='background')-(a.x.attention==='background')).map(o=>{const bg=o.x.attention==='background';return `<button class="chip${o.done&&!bg?' done':''}${bg?' ctx':''}" data-open="${esc(o.x.id)}" style="background:light-dark(${catOf(o.x.category).c},var(--card))"><span class="ttl" style="font-weight:600">${esc(o.x.title)}${isSpan(o.x)?' · '+esc(spanLbl(o.x)):''}${o.x.away?' · away':''}${o.x.placeId&&placeOf(o.x.placeId)?' · '+esc(placeOf(o.x.placeId).name):''}</span></button>`}).join('')}${nt.map(o=>`<button class="chip warn" data-sched="${esc(o.x.id)}">Needs a time: ${esc(o.x.title)}</button>`).join('')}</div>`}
+function dayChips(d){const dg=d===today()?findDups(1).length:0,op=d===today()?offPace():[];const os=occ(d),ad=os.filter(o=>o.x.allDay||(isSpan(o.x)&&o.x.attention==='background')),nt=os.filter(o=>!o.x.allDay&&o.s==null),tt=travelFor(d).filter(o=>o.tight);
+  if(!ad.length&&!nt.length&&!tt.length&&!dg&&!op.length)return '';
+  return `<div class="strip">${op.map(p=>`<button class="chip warn" data-pj="${esc(p.id)}">${esc(p.title)}: off pace for ${esc(short(deadlineOf(p)))} · Fix</button>`).join('')}${dg?`<button class="chip warn" data-dups>${dg} possible duplicate${dg>1?'s':''} · Review</button>`:''}${tt.map(o=>`<button class="chip bad" data-trv="${esc(o.from)}|${esc(o.to)}">Can't make it: ${esc(o.tight)}</button>`).join('')}${ad.sort((a,b)=>(b.x.attention==='background')-(a.x.attention==='background')).map(o=>{const bg=o.x.attention==='background';return `<button class="chip${o.done&&!bg?' done':''}${bg?' ctx':''}" data-open="${esc(o.x.id)}" style="background:light-dark(${catOf(o.x.category).c},var(--card))"><span class="ttl" style="font-weight:600">${esc(o.x.title)}${isSpan(o.x)?' · '+esc(spanLbl(o.x)):''}${o.x.away?' · away':''}${o.x.placeId&&placeOf(o.x.placeId)?' · '+esc(placeOf(o.x.placeId).name):''}</span></button>`}).join('')}${nt.map(o=>`<button class="chip warn" data-sched="${esc(o.x.id)}">Needs a time: ${esc(o.x.title)}</button>`).join('')}</div>`}
 function viewToday(){const d=ui.date,hp=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--hp'))||56,L=liturgy(d);
   const t=today(),os=occ(d).filter(o=>o.x.attention!=='background'),n=os.filter(o=>o.done).length;
   return `<div class="datebar"><button class="nav" data-dshift="-1" aria-label="Previous day">‹</button><h2>${d===t?'Today':d===addD(t,1)?'Tomorrow':d===addD(t,-1)?'Yesterday':wdS(d)}<small>${nice(d)} · ${esc(L.s)}${os.length?` · ${n} of ${os.length} done`:''}</small></h2>${d!==t?'<button class="btn sm" data-dtoday>Today</button>':'<button class="btn sm" data-morning>Check-in</button>'}<button class="nav" data-dshift="1" aria-label="Next day">›</button></div>
@@ -997,6 +999,52 @@ function seasonSheet(){const out=[];let prev=liturgy(today());out.push({d:today(
   openSheet(`<div class="shd"><h2>${esc(out[0].s)}</h2><button class="btn sm ghost" data-close>Close</button></div><p style="margin:0">${esc(out[0].note)}</p>
   <h3 style="font:650 17px var(--disp);margin:6px 0 0">Coming colour changes</h3><ul class="legend">${out.slice(1).map(o=>`<li><span class="sw" style="background:${PAL[o.c].a}"></span><span><b>${esc(short(o.d))}</b> · ${esc(o.s)} · ${esc(PAL[o.c].n)}</span></li>`).join('')}</ul>`);
   $('#sheetIn [data-close]').onclick=closeSheet}
+
+/* ---------- pace to goal date ---------- */
+const dayDiff=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
+const unitN=u=>String(u||'').replace(/\s+(left|read|done|to go|remaining|completed|finished)$/i,'').trim();
+const deadlineOf=p=>p&&p.status!=='done'?(p.due||p.target?.by||null):null;
+const amtMode=p=>(p.blocks||[]).includes('target')&&p.target?.source==='items'&&p.target.start!=null&&p.target.goal!=null;
+function paceInfo(p){const dl=deadlineOf(p);if(!dl)return null;const t=today(),st=stepsOf(p.id),ps=new Set(st.map(x=>x.parentId).filter(Boolean)),open=st.filter(x=>!ps.has(x.id)&&x.status!=='done');
+  const missed=open.filter(x=>x.date&&(x.endDate||x.date)<t),late=open.filter(x=>x.date&&x.date>dl),undated=open.filter(x=>!x.date),onPlan=open.filter(x=>x.date&&x.date>=t&&x.date<=dl);
+  const last=onPlan.map(x=>x.date).sort().pop()||null,r={dl,t,missed,late,undated,onPlan,last,days:Math.max(0,dayDiff(t,dl))};
+  if(amtMode(p)){const g=p.target,per=g.per==='hours'?durH:()=>1,rem=Math.max(0,Math.round(Math.abs(g.goal-tgtCur(p))*100)/100),pl=Math.round(onPlan.reduce((a,x)=>a+per(x),0)*100)/100;
+    r.mode='amount';r.rem=rem;r.planned=pl;r.gap=Math.max(0,Math.round((rem-pl)*100)/100);r.unit=unitN(g.unit);r.per=g.per;r.ok=r.gap<0.01&&!late.length}
+  else{if(!open.length&&!st.length)return null;r.mode='steps';r.ok=!missed.length&&!late.length&&!undated.length}
+  r.done=amtMode(p)?r.rem<0.01:!open.length;if(r.done)r.ok=true;return r}
+function paceTxt2(p,r){if(!r)return '';if(r.done)return 'Finished. Nice work!';const by=short(r.dl);
+  if(r.ok)return `On track: your plan finishes ${r.last?short(r.last):'in time'}${r.last&&r.last<r.dl?`, ${dayDiff(r.last,r.dl)} day${dayDiff(r.last,r.dl)>1?'s':''} before ${by}`:''}.`;
+  const bits=[];if(r.mode==='amount'&&r.gap>0)bits.push(`${fmtN(r.gap)} of the ${fmtN(r.rem)} ${r.unit} still to go ${r.gap===1?'isn\'t':'aren\'t'} scheduled`);
+  if(r.missed.length)bits.push(`${r.missed.length} missed session${r.missed.length>1?'s':''}`);if(r.late.length)bits.push(`${r.late.length} planned after ${by}`);
+  if(r.mode==='steps'&&r.undated.length)bits.push(`${r.undated.length} step${r.undated.length>1?'s':''} without a time`);
+  return `Off pace for ${by}: ${bits.join(', ')}.`}
+function medianDur(list,def){const v=list.filter(x=>x.start&&x.end).map(x=>toM(x.end)-toM(x.start)).filter(m=>m>0).sort((a,b)=>a-b);return v.length?v[Math.floor(v.length/2)]:def}
+function planToFinish(pid){const p=S.projects[pid]?{...S.projects[pid],id:pid}:null,r=paceInfo(p);if(!r||r.ok)return;const t=today(),from=nowM()>prefs().viewEnd*60-90?addD(t,1):t,dl=r.dl,extra=[],acts=[];
+  if(dl<from){toast(`${short(dl)} has passed. Change the project's goal date first.`);return}
+  const span=Math.max(1,dayDiff(from,dl)+1);
+  const place=(x,want,dm)=>{const y={...x,start:null,end:null,due:null};const prefer=x.start?toM(x.start):pref;const pl=autoPlace(y,{from:want>from?want:from,to:dl,extra,dm,prefer,bg:true})||autoPlace(y,{from,to:dl,extra,dm,prefer,bg:true});if(pl)extra.push({date:pl.date,s:toM(pl.start),e:toM(pl.end),small:dm<30});return pl};
+  const st=stepsOf(pid),tpl=st.filter(x=>x.start&&x.end).sort(ordS).pop()||st[0]||{},dur=medianDur(st,r.per==='hours'?60:45);
+  const sts=st.filter(x=>x.start).map(x=>toM(x.start)).sort((a,b)=>a-b),pref=sts.length?sts[Math.floor(sts.length/2)]:null;
+  const ordO=(a,b)=>(a.order??a.createdAt??0)-(b.order??b.createdAt??0)||(a.id<b.id?-1:1);const moves=[...r.missed,...r.late,...(r.mode==='steps'?r.undated:[])].sort(r.mode==='steps'?ordO:ordS);let nAdd=0;
+  if(r.mode==='amount'){const unitPer=r.per==='hours'?dur/60:1;nAdd=Math.ceil(Math.max(0,r.gap-moves.reduce((a,x)=>a+(r.per==='hours'?durH(x):1),0))/unitPer-1e-9)}
+  const total=moves.length+nAdd;let i=0;
+  for(const x of moves){const want=addD(from,Math.floor(i++*span/Math.max(total,1)));const pl=place(x,want,x.start&&x.end?durM(x):(x.kind==='task'&&!x.effort?dur:durM(x)));
+    if(pl)acts.push({type:'update',id:x.id,changes:{date:pl.date,start:pl.start,end:pl.end}})}
+  if(nAdd){const titles=st.map(x=>x.title),numRe=/(Ch\.?|Chapter|Part|Lesson|Module|Session|Week|Day)\s*(\d+)/i,nums=titles.map(x=>(x.match(numRe)||[])[2]).filter(Boolean).map(Number);
+    const base=(tpl.title||p.title).replace(/\s*[:(·-].*$/,'').trim()||p.title;let nx=nums.length?Math.max(...nums)+1:0;const word=(titles.map(x=>(x.match(numRe)||[])[1]).find(Boolean))||'';
+    for(let k=0;k<nAdd;k++){const want=addD(from,Math.floor(i++*span/Math.max(total,1)));const nd={kind:tpl.kind||'task',title:nums.length?`${base}: ${word} ${nx++}`:base,projectId:pid,attention:tpl.attention||'focus',category:tpl.category||p.category||'',effort:tpl.effort||(dur>=90?'L':dur>=45?'M':'S'),importance:tpl.importance||3,start:null,end:null};
+      const pl=place(nd,want,dur);if(pl)acts.push({type:'add',...nd,date:pl.date,start:pl.start,end:pl.end});else break}}
+  const cards=toCards(acts);for(const c of cards)if(c.k==='add'&&c.st==='dropped'){c.st='pending';c.dup=null}
+  const nA=cards.filter(c=>c.k==='add').length,nM=cards.filter(c=>c.k==='update').length;
+  let msg=`Plan for ${p.title} to finish by ${short(dl)}: `+[nA?`${nA} new session${nA>1?'s':''}${r.mode==='amount'?` (${fmtN(r.gap)} ${r.unit} not yet scheduled)`:''}`:'',nM?`${nM} moved into free time before ${short(dl)}`:''].filter(Boolean).join(' and ')+'. Spread evenly from '+short(from)+'. Check the times, then add.';
+  if(!cards.length)msg=`I couldn't find free time before ${short(dl)} for ${p.title}. Try a later goal date, or free up some evenings.`;
+  else if(r.mode==='amount'&&acts.filter(a=>a.type==='add').length<nAdd)msg+=` There wasn't room for everything: ${nAdd-acts.filter(a=>a.type==='add').length} more session${nAdd-acts.filter(a=>a.type==='add').length>1?'s':''} still needed.`;
+  saveChat([...chatMsgs(),{r:'u',t:`Plan ${p.title} so I finish by ${short(dl)}.`,at:Date.now()},{r:'c',t:msg,at:Date.now(),cards:cards.length?cards:undefined}]);closeSheet();openChat()}
+function paceCard(p){const r=paceInfo(p);if(!r)return '';
+  return `<div class="card" style="border-color:${r.ok?'var(--line)':'var(--bad)'}"><h3>Finish by ${esc(short(r.dl))}</h3><p style="margin:0">${esc(paceTxt2(p,r))}</p>
+  ${!r.done?`<p class="mono" style="margin:6px 0 0">${r.days} day${r.days===1?'':'s'} left${r.mode==='amount'?` · ${fmtN(r.rem)} ${esc(r.unit)} to go · ${fmtN(Math.min(r.planned,r.rem))} scheduled`:''}${r.mode==='amount'&&r.days?` · about ${fmtN(Math.round(r.rem/Math.max(1,r.days)*7*10)/10)} ${esc(r.unit)} a week`:''}</p>`:''}
+  ${!r.ok?`<div class="row" style="margin-top:10px"><button class="btn sm pri" data-pace="${esc(p.id)}">Plan to finish by ${esc(short(r.dl))}</button>${sample?`<button class="btn sm" data-paceai="${esc(p.id)}">Ask Claude instead</button>`:''}</div>`:''}</div>`}
+const offPace=()=>projects().filter(p=>{const r=paceInfo(p);return r&&!r.ok});
 
 /* ---------- quick stuff list ---------- */
 function stackSheet(d,h){const st=stacked(d).find(o=>o.stack&&Math.floor(o.s/60)===+h);if(!st){closeSheet();render();return}
@@ -1164,12 +1212,13 @@ function projCard(p){const bl=p.blocks||[],pr=projProgress(p.id),ns=readySteps(p
   if(bl.includes('rotation')){const ms=p.rotation?.members||[],st=ms.map(m=>memStatus(p,m)),od=st.filter(q=>q.c==='red').length,soon=st.filter(q=>q.c==='warn').length;lines.push(`<small class="mono">${ms.length} ${ms.length===1?'person':'people'}${od?` · <b style="color:var(--bad)">${od} overdue</b>`:''}${soon?` · ${soon} due soon`:''}</small>`)}
   if(bl.includes('target')){const g=p.target||{},pc=tgtPct(p);lines.push(pc!=null?`<div class="bar"><i style="width:${pc*100}%"></i></div><small class="mono">${fmtN(tgtCur(p))} → ${fmtN(g.goal)} ${esc(g.unit||'')}${esc(paceTxt(p))}</small>`:'<small class="mono">Set a start and goal</small>')}
   if(bl.includes('habits')){const h=habitsOf(p.id);if(h.length)lines.push(`<small class="mono">${h.length} habit${h.length>1?'s':''} · best streak ${Math.max(...h.map(streak))}</small>`)}
+  {const r=paceInfo(p);if(r&&!r.ok)lines.push(`<small class="mono" style="color:var(--bad)">Off pace for ${esc(short(r.dl))}</small>`);else if(r&&!r.done)lines.push(`<small class="mono">On track for ${esc(short(r.dl))}</small>`)}
   return `<button class="pjc" style="--c:${catOf(p.category).c}" data-pj="${esc(p.id)}"><h3>${esc(p.title)}${p.status==='done'?' <span class="tag">done</span>':''}</h3><div class="row">${bl.map(b=>`<span class="tag">${BL[b]}</span>`).join('')}${p.due?`<span class="tag">by ${esc(short(p.due))}</span>`:''}</div>${lines.join('')}</button>`}
 function projPage(p){const bl=p.blocks||[];
   return `<div class="pjh"><button class="btn sm ghost" data-pjback>‹ All projects</button></div>
   <div class="pjh"><h2>${esc(p.title)}</h2>${catOf(p.category).n?`<span class="stkr" style="--c:${catOf(p.category).c}">${esc(catOf(p.category).n)}</span>`:''}<button class="btn sm" data-pjedit>Edit</button>${linkedN(p.id)||(p.blocks||[]).includes('steps')?'':'<button class="btn sm" data-plink>Link items</button>'}</div>
   ${p.goal||p.due?`<p style="margin:-6px 0 12px">${esc(p.goal||'')}${p.due?` <span class="tag">by ${esc(short(p.due))}</span>`:''}</p>`:''}
-  ${bl.includes('steps')||linkedN(p.id)?stepsBlock(p):''}${bl.includes('rotation')?rotBlock(p):''}${bl.includes('target')?tgtBlock(p):''}${bl.includes('habits')?habBlock(p):''}${bl.includes('notes')?notesBlock(p):''}
+  ${paceCard(p)}${bl.includes('steps')||linkedN(p.id)?stepsBlock(p):''}${bl.includes('rotation')?rotBlock(p):''}${bl.includes('target')?tgtBlock(p):''}${bl.includes('habits')?habBlock(p):''}${bl.includes('notes')?notesBlock(p):''}
   <div class="card"><h3>Blocks</h3><div class="seg">${BLOCKS.map(([k,l])=>`<button class="chip" data-pjblk="${k}" aria-pressed="${bl.includes(k)}">${l}</button>`).join('')}</div><p class="mono" style="margin:8px 0 0">Turn blocks on or off. What's in a block stays saved while it's off.</p>
   <div class="row" style="margin-top:12px">${p.status==='done'?'<button class="btn sm" data-pjreopen>Reopen project</button>':'<button class="btn sm" data-pjdone>Mark project done</button>'}<button class="btn sm ghost bad" data-pjdel>Delete project</button></div></div>`}
 const LOCK='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -1368,7 +1417,7 @@ document.addEventListener('click',e=>{
   if(D.plan!==undefined){planSheet();return}
   if(D.cavref!==undefined){cavRefresh();return}
   if(D.cavhab){cavHabit(D.cavhab);return}
-  if(D.pj){ui.proj=D.pj;render();const w=$('#view .morewrap');if(w)w.scrollTop=0;return}
+  if(D.pj){ui.proj=D.pj;if(ui.tab!=='projects'){ui.tab='projects';location.hash='projects'}render();const w=$('#view .morewrap');if(w)w.scrollTop=0;return}
   if(D.pjback!==undefined){ui.proj=null;render();return}
   if(D.pjnew!==undefined){projSheet(null);return}
   if(D.pjai!==undefined){openChat();const ta=$('#chatIn');if(ta)ta.placeholder='Describe the project: e.g. redo the basement by summer, or lose 15 lb by June';return}
@@ -1386,6 +1435,8 @@ document.addEventListener('click',e=>{
     if(D.memadd!==undefined){memSheet(pid,null);return}
     if(D.propose!==undefined){openChat(`Propose calls for my "${pj.title}" rotation over the next 7 days, within my limits.`);return}
     if(D.plink!==undefined){linkSheet(pid);return}
+    if(D.pace){planToFinish(D.pace);return}
+    if(D.paceai){const p0={...S.projects[D.paceai],id:D.paceai},r=paceInfo(p0);openChat(`Re-plan my project "${p0.title}" so I finish by ${r.dl}. ${paceTxt2(p0,r)} Spread the remaining sessions evenly in free time from today to ${r.dl}: move missed or late sessions (update) and add new ones (add with projectId ${p0.id}), continuing the naming of the existing sessions.`);return}
     if(D.habadd!==undefined){openEditor(null,{kind:'task',projectId:pid,repeat:{freq:'daily'},effort:'XS',category:pj.category||'',date:today()});return}
     if(D.msdel){const g=pj.target||{};putP(pid,{...pj,target:{...g,milestones:(g.milestones||[]).filter(m=>String(m.v)!==D.msdel)}});return}
     if(D.tgdel){const g=pj.target||{};putP(pid,{...pj,target:{...g,entries:(g.entries||[]).filter(q=>q.date!==D.tgdel)}});return}}
