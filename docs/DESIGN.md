@@ -1,0 +1,278 @@
+# Get Organized: Design Doc
+
+**Status:** Draft v1 · December 9, 2026
+**What it is:** A calendar and ranked to-do list in one Claude artifact. You type or say what's coming up, and Claude adds it to your day, including travel time between places, and helps you decide what to do next. Completing anything gets a satisfying strike-through and celebration.
+
+---
+
+## 1. Goals
+
+1. **One place for time and tasks.** Hour-by-hour calendar events and a ranked to-do list live together, and to-dos can be dropped into open hours.
+2. **Type it, don't fill in forms.** A Claude chat turns messages like "dentist Thursday 2–3 at Smile Dental, then groceries" into events, tasks and travel blocks. You confirm before anything is saved.
+3. **Smart ranking.** Every to-do has **importance**, **effort** (how much work it is) and a **due date**, which combine into a rank you can override.
+4. **Travel built in.** When you move between places, travel blocks are added for you, based on saved places and times Claude learns.
+5. **Overlap is normal.** Therapy during work hours and an audiobook during yard work are expected, not flagged as conflicts.
+6. **A coach for the day.** A recommendation guide suggests what to do and when, and it adapts when you say you're overwhelmed or energized. It proposes changes and you approve them.
+7. **Completion feels good.** A strike-through plus a random celebration (confetti, ink stamp, or sparkle), bigger for bigger tasks.
+8. **Works with Cavalier.** Workouts and creatine show up as planner items and get checked off when you log them in Cavalier.
+
+### Non-goals (v1)
+- Syncing with Google Calendar or other calendars. The app stands on its own; sync can come later.
+- Sharing or collaborating with other people.
+- Live traffic and maps APIs.
+
+---
+
+## 2. Devices and layout
+
+Both devices have every feature. Each one opens to the view that suits it best.
+
+| | Phone (opens to **Today**) | Desktop (opens to **Week**) |
+|---|---|---|
+| Main view | Hour-by-hour Today timeline, with overlapping items in side-by-side lanes | 7-day week grid by the hour, with the ranked to-do list in a side panel |
+| Input | Always-visible **quick-add bar** at the bottom: type or speak | Chat panel docked on the right |
+| Navigation | Bottom tabs: **Today · Week · To-dos · Coach · More** | Top tabs with the same sections; Today/Week toggle |
+| Drag & drop | Long-press to move; tap a to-do, then "Schedule" | Drag to-dos from the list onto the grid; drag edges to resize |
+
+**Snapping:** you book by the hour, so blocks snap to **:00 by default**. A setting allows 30 or 15 minutes. Travel blocks are the exception: they keep exact lengths such as 22 min, so the next event still starts on the hour.
+
+---
+
+## 3. Core concepts and data model
+
+Everything on the calendar or the list is an **Item**.
+
+```text
+Item {
+  id, kind: "event" | "task" | "travel" | "habit"
+  title, notes, category        // Work, Personal, Health, Fitness, Errands, Home, Social…
+  // time (events, scheduled tasks, travel)
+  date, start, end              // "2026-12-10", "14:00", "15:00"
+  allDay?: bool
+  // to-do fields (tasks)
+  importance: 1–5               // 1 = nice to have, 5 = critical
+  effort: "XS"|"S"|"M"|"L"|"XL" // ~15m, ~1h, ~2–3h, ~half day, multi-day
+  effortHours?: number          // optional exact estimate; overrides the size bucket
+  due?: date (+ time)
+  pinnedRank?: number           // set when you drag to override the auto rank
+  // overlap
+  attention: "focus" | "background" | "passive"
+  // place & travel
+  placeId?: string              // where it happens
+  travel?: { fromPlaceId, toPlaceId, minutes, source: "saved"|"claude"|"manual", forItemId }
+  // recurrence & integration
+  repeat?: RRULE-lite           // daily, weekdays, weekly on Mon/Wed…
+  source?: "user" | "claude" | "cavalier"
+  cavalierLink?: { type: "workout"|"creatine"|"cardio"|"sauna", workoutType?: "push"|"pull"|"legs" }
+  // completion
+  status: "open" | "done" | "skipped"
+  doneAt?, celebration?          // which animation played
+  updatedAt, deleted?
+}
+
+Place   { id, name, address?, emoji, isHome? }
+Route   { fromPlaceId, toPlaceId, minutes, samples: [minutes…], source }   // learned travel times
+CheckIn { at, level: 1–5 (1 = overwhelmed, 3 = steady, 5 = energized), note, proposalId? }
+Proposal{ id, from: "chat"|"coach"|"checkin", changes: [Change…], status }  // what Claude suggested
+Prefs   { dayStart, dayEnd, snapMinutes, workHours, travelBuffer, sound, reducedCelebrations, … }
+```
+
+**Habits** are repeating to-dos with a streak, e.g. "Creatine 5 g daily" or "Push day". Fitness habits carry a `cavalierLink`.
+
+---
+
+## 4. Overlap: attention levels
+
+You can do more than one thing at once if they don't need the same attention. Every item has one of three **attention levels**. Claude sets them when it creates an item, and you can change them.
+
+| Level | Meaning | Examples |
+|---|---|---|
+| **Focus** | Needs your full attention | Therapy session, meeting, deep work, workout |
+| **Background** | You're "on" but can step away | Work hours block, waiting at the DMV, laundry cycle |
+| **Passive** | Needs only your ears or very little attention | Audiobook, podcast, phone call while walking, music |
+
+**Rules:**
+- Focus + Focus at the same time → **conflict** (red edge, and Claude offers to move one).
+- Focus + Background → fine. E.g. virtual therapy 1–2 PM inside a 9–5 Work block. The Work block shows a cut-out.
+- Anything + Passive → fine. E.g. audiobook during yard work, or a podcast during a travel block.
+- Overlapping items show in side-by-side **lanes**. Background blocks show as a wide tinted band behind other items.
+
+Claude also **suggests pairings**: "You have 40 min of driving Saturday. Want to put your audiobook there?"
+
+---
+
+## 5. Ranking: importance × urgency × effort
+
+Every open task gets a **score from 0 to 100**. The list sorts by score, and each task shows a small "why" chip, e.g. *Due tomorrow · High importance · Quick win*.
+
+```text
+importance  I ∈ 1..5
+effort      E = hours (XS .25, S 1, M 2.5, L 4, XL 8, or effortHours)
+slack       = (free hours on your calendar before due) − E      // how much room you really have
+urgency     U = 1.0 if overdue or slack ≤ 0
+               = clamp(1 − slack / 40, 0, 1) otherwise          // shrinks as slack grows; 40h+ slack ≈ not urgent
+               = 0.15 if no due date                            // small baseline so it never goes stale
+
+score = 45·(I/5) + 40·U + 15·Q
+  where Q (quick-win bonus) = 1 if E ≤ 1h and I ≥ 3, 0.5 if E ≤ 1h, else 0
+```
+
+Why it works this way:
+- **Effort counts twice**, in two different directions. Big tasks become urgent *earlier*, because slack subtracts effort ("4 hours of work due Friday, but you only have 5 free hours before then"). Small important tasks get a **quick-win bonus**, so they float up and you get easy check-offs.
+- **Slack uses your real calendar**, not just days left. A packed week makes things urgent sooner.
+- **Manual override:** drag a task to a new position to set `pinnedRank`. Pinned tasks stay where you put them until you unpin them or they become overdue. A small 📌 marks them.
+- **Views:** *Ranked* (default), *By due date*, *Eisenhower-style grid* (importance × urgency, for a quick visual), and *Quick wins* (≤ 1h).
+
+---
+
+## 6. Travel time
+
+**Saved places.** Home, Work, Gym, Parents', and so on, each with an optional address. You can add them from chat ("save Golds Gym on Main St as Gym").
+
+**Routes.** The app learns travel times between pairs of places.
+1. The first time a pair is needed, Claude estimates the time from the names and addresses and marks it *estimated* (dotted border).
+2. You can tap a travel block to fix the time, and the correction is saved to that Route.
+3. After a trip you can tap "took 25 min" to log the real time. The Route uses the median of the recorded samples.
+
+**Auto-built into your day.** Whenever two consecutive located items are at different places, a **travel block** is placed between them.
+- The first item of the day assumes you start at Home, unless you change it.
+- A travel block ends exactly when the next event starts, plus an optional buffer (default 5 min).
+- If the travel block would overlap a Focus item, it shows a **can't make it** warning: "You need 25 min to get from Work to the Dentist, but therapy ends at 2:00 and the appointment is at 2:15."
+- Travel blocks are **Passive-friendly**, so they suggest audiobooks, podcasts or calls.
+- In chat, "go from the gym to my parents' at 6" creates the travel block directly.
+
+---
+
+## 7. Claude chat (quick add)
+
+The chat is the main way to add things. It uses the artifact's `sample` capability (Claude) and `dictation` (speak instead of type).
+
+**Flow:**
+1. You type something casual: *"Therapy Thursday 1–2 virtual. Need to finish the budget spreadsheet by Friday, it's a big one. Yard work Saturday morning with my audiobook. Leg day tomorrow."*
+2. Claude returns a structured **proposal**: a list of items with title, time, place, importance, effort, attention level, and any travel blocks.
+3. You see **preview cards**, each with ✓ / ✎ / ✕. Then you tap **Add all** or adjust individual cards.
+4. Anything vague gets a quick follow-up chip instead of a guess: "Budget spreadsheet: how important? [3] [4] [5]".
+
+**Claude also understands edits and questions:**
+- "Move the dentist to 3" · "Mark creatine done" · "I'm running 20 min late"
+- "What should I do next?" · "What's left this week?" · "Do I have time for a 2-hour task tomorrow?"
+
+**Context sent to Claude:** today plus the next 7 days of items, open tasks with their scores, saved places and routes, prefs, and recent check-ins. No other personal data.
+
+---
+
+## 8. Recommendation guide (Coach tab)
+
+The Coach tab is a short daily plan and a set of rules of thumb. It isn't a lecture.
+
+**Daily plan card (each morning, or on demand):**
+- **Top 3** must-dos for today (highest scores that fit your free time).
+- **Fit-ins:** suggested slots for tasks in free hours, e.g. "10–11 AM is open: *Call insurance* (S, importance 4)". Tap a suggestion to schedule it.
+- **Pairings:** passive items that fit inside travel or background time.
+- **Heads-up:** conflicts, can't-make-it travel, and overdue tasks.
+
+**Built-in scheduling rules** (each can be adjusted in Prefs):
+1. **Eat the frog:** large, important tasks go into your best-focus hours (morning by default; it learns from when you actually complete things).
+2. **Batch small stuff:** XS/S tasks are grouped into one "quick-wins hour".
+3. **Protect buffers:** never fill more than ~80% of free time. Leave breathing room.
+4. **Respect effort:** an L or XL task is never scheduled in a gap shorter than ~60% of its effort. It can be split into hourly sessions.
+5. **Fitness anchors:** workouts and creatine are fixed habits. The plan builds around them.
+
+---
+
+## 9. Energy check-ins: "I'm overwhelmed" / "I'm energized"
+
+A **check-in button** sits on Today, and you can also just say it in chat. You pick from a 5-step scale: 😵 Overwhelmed · 😩 Stretched · 🙂 Steady · 💪 Good · ⚡ Energized. A note is optional.
+
+**Claude proposes, you approve** (nothing changes without your OK):
+- **Overwhelmed / Stretched:** it finds low-score, flexible items and proposes moving them to lighter days, shrinking blocks, or dropping optional items. It never touches Focus events with other people, or due-today items, without asking separately. It might say: "Here's a lighter version of today: 3 changes, frees up 2.5 hours." Each change can be approved on its own, or you tap **Apply all**.
+- **Steady:** no changes. It tells you the next best thing to do.
+- **Good / Energized:** it pulls in the next highest-scoring tasks that fit your free time, starting with quick wins, and can suggest a bonus workout if Cavalier says it's a rest day.
+- **Learning:** check-ins are logged next to how full that day was (planned hours, completions). Over time the coach learns your comfortable load, e.g. "You tend to feel stretched above ~9 planned hours", and warns you *before* you overbook.
+
+---
+
+## 10. Completion and celebrations
+
+Tap the circle on an item, or swipe right on the phone, to complete it.
+
+1. **Strike-through:** a line draws across the title from left to right (~350 ms), and the item fades to a "done" style while staying visible, so you can enjoy your crossed-off day.
+2. **Celebration** (one picked at random from those you enabled):
+   - **Confetti burst:** colorful confetti bursts from the checkbox.
+   - **Ink strike + stamp:** the line is drawn in hand-drawn pen ink, then a tilted **DONE** rubber stamp lands with a little thud and shake.
+   - **Sparkle & glow:** the item glows, sparkles trail behind the strike line, and a soft chime plays (if sound is on).
+3. **Size scales with the task:** XS tasks get a small celebration, and important or large tasks (or the last item of the day) get the full version. Clearing every item in a day plays a **"Day cleared"** finale that combines all three.
+4. **Undo:** a toast with *Undo* for 5 seconds.
+5. **Past events:** events that have ended show a gentle "Done?" check, so you can cross them off too.
+6. **Accessibility:** if your device asks for reduced motion, celebrations become a short fade and color change. Sound is off by default.
+
+---
+
+## 11. Cavalier integration
+
+**Constraint:** Cavalier and Get Organized are separate artifacts (your choice), and each artifact's storage is private to that artifact. The planner page can't read Cavalier's data directly.
+
+**What Cavalier already records** (read from its storage at `data/users/<you>/app/…`):
+- `days/<date>.checks.creatine` (and `.sauna`): the creatine and sauna check-ins
+- `workouts/<id>`: `date`, `type` (push/pull/legs/other), `startedAt`, `endedAt`
+- `days/<date>.cardio[]`: type and minutes
+
+**How fitness items appear in the planner:**
+- Habits created during setup: *Creatine 5 g* (daily), *Workout* (following Cavalier's Push → Pull → Legs → Rest cycle, so the planner shows *Push day* or *Rest day*), and optional *Sauna* and *Cardio*.
+- You choose the time for each, e.g. Workout 6–7 AM at the Gym, which also creates travel blocks.
+
+**Sync: the ↻ Refresh button**
+1. The planner shows **"↻ Sync Cavalier"** on fitness items and in the header.
+2. Tapping it fires a **Claude scheduled task** ("Cavalier → Get Organized sync") through the page's `mcp` capability, using the Claude Code Remote connector's `fire_trigger`.
+3. That task reads Cavalier's recent days and workouts and writes the matching completions into Get Organized's storage. The planner's live listener picks them up, and the item **strikes through with its celebration**.
+4. The same task also runs **automatically every hour** from 6 AM to 10 PM, so most of the time you won't need to tap Refresh.
+5. One-way: Cavalier is the source of truth for fitness. Checking off a fitness item in the planner marks it done in the planner only. It shows a hint, "Log it in Cavalier too?", with an **Open Cavalier** button.
+
+**Expected latency:** about 1–2 minutes after tapping Refresh, because a short Claude session has to start up. A small "syncing…" indicator shows on fitness items while it runs.
+
+**Spike before building:** check whether the page can read Cavalier's storage *directly* through a connector call. If it can, Refresh becomes instant and the scheduled task becomes a backup. If the Claude Code Remote connector isn't available to the page, fall back to the hourly schedule plus manual check-off.
+
+---
+
+## 12. Technical approach
+
+- **One artifact**, a single-page app (HTML/CSS/vanilla JS, no build step), published from this repo with the claude-artifacts tools.
+- **Capabilities:** `db` + `user` (cloud save, private to you), `sample` (Claude chat, coach, travel estimates), `dictation` (speak to add), `mcp` (fire the Cavalier sync task), and later `desktop` (install as a desktop app).
+- **Storage layout:** `data/users/<id>/go/{items, places, routes, checkins, proposals, meta}`. One document per item, so edits from phone and desktop don't overwrite each other.
+- **Offline-first:** a local cache plus an outbox that retries saves, the same pattern Cavalier uses. A small "Saved / Syncing" badge shows status.
+- **Rendering:** the timeline is absolutely positioned blocks on an hour grid, with a lane-packing algorithm for overlaps. Celebrations use CSS + canvas (confetti), SVG (ink stroke and stamp), and Web Audio (chime).
+- **Claude calls** always ask for strict JSON (a list of changes), which is validated before showing preview cards. Claude never writes to storage directly from chat. Every change passes through a Proposal you approve.
+
+### Repo layout
+```text
+/docs/DESIGN.md        ← this doc
+/app/index.html        ← the artifact page
+/app/thumb.png         ← artifact thumbnail
+/sync/PROMPT.md        ← instructions for the Cavalier sync scheduled task
+/README.md
+```
+
+---
+
+## 13. Build phases
+
+| Phase | Scope | You can… |
+|---|---|---|
+| **1. Core planner** | Items, Today timeline (phone), Week grid (desktop), to-do list with scoring, cloud save | Add, edit and see events and tasks; see ranked to-dos |
+| **2. Feel-good completion** | Strike-through + the 3 celebrations, scaling by size, "Day cleared" | Check things off and enjoy it |
+| **3. Claude quick add** | Chat + dictation → proposals → preview cards | Type or speak a messy list and get a planned day |
+| **4. Places & travel** | Saved places, routes, auto travel blocks, can't-make-it warnings | See travel time built into your day |
+| **5. Overlap & coach** | Attention levels and lanes, daily plan card, fit-ins, pairings | Get "what should I do and when" |
+| **6. Energy check-ins** | Check-in scale, propose/approve changes, load learning | Say "I'm overwhelmed" and get a lighter day |
+| **7. Cavalier sync** | Fitness habits, sync scheduled task, Refresh button | Log in Cavalier and watch the planner check itself off |
+
+---
+
+## 14. Open questions
+
+1. **Look and feel:** a warm paper-planner style (cream, ink, stamp feel, which suits the ink-stamp celebration), or a style that matches Cavalier's navy and orange so they feel like one family?
+2. **Day bounds:** what hours should the timeline show by default (e.g. 6 AM–11 PM)? What are your usual work hours?
+3. **Week start:** Sunday or Monday?
+4. **Recurring tasks:** besides fitness, are there other regular items to set up on day one (weekly chores, bills, appointments)?
+5. **Notifications:** artifacts can't send phone push notifications on their own. Is an in-app "up next" banner enough for v1?
+6. **Sync timing:** is hourly auto-sync for Cavalier (plus the Refresh button) frequent enough?
