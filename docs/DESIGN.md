@@ -36,6 +36,8 @@ Both devices have every feature. Each one opens to the view that suits it best.
 
 **Snapping:** you book by the hour, so blocks snap to **:00 by default**. A setting allows 30 or 15 minutes. Travel blocks are the exception: they keep exact lengths such as 22 min, so the next event still starts on the hour.
 
+**Everything goes on the calendar, even 5-minute tasks.** Tasks under about 30 minutes are **stacked inside an hour block** as a checklist, e.g. *7–8 PM · Quick stuff: cut nails · take out trash · text Mom*. Each line can be checked off with its own mini strike-through, and the hour block gets the full celebration when its last line is done. Claude fills these "stack hours" automatically and labels them by theme when it can ("Home quick stuff", "Errands run").
+
 ---
 
 ## 3. Core concepts and data model
@@ -151,7 +153,7 @@ The chat is the main way to add things. It uses the artifact's `sample` capabili
 1. You type something casual: *"Therapy Thursday 1–2 virtual. Need to finish the budget spreadsheet by Friday, it's a big one. Yard work Saturday morning with my audiobook. Leg day tomorrow."*
 2. Claude returns a structured **proposal**: a list of items with title, time, place, importance, effort, attention level, and any travel blocks.
 3. You see **preview cards**, each with ✓ / ✎ / ✕. Then you tap **Add all** or adjust individual cards.
-4. Anything vague gets a quick follow-up chip instead of a guess: "Budget spreadsheet: how important? [3] [4] [5]".
+4. **Clarify before scheduling.** When an item is missing a time, importance, effort or due date, Claude shows **one clarification card per item, all at once**, with tap chips: importance 1–5, effort XS–XL, due date, preferred day or time ("Tomorrow AM", "This weekend", "Pick…"). You fill in what you care about and tap **Done**. Claude then ranks the items and proposes a slot for each, and you approve the placements. Nothing is placed silently.
 
 **Claude also understands edits and questions:**
 - "Move the dentist to 3" · "Mark creatine done" · "I'm running 20 min late"
@@ -165,7 +167,12 @@ The chat is the main way to add things. It uses the artifact's `sample` capabili
 
 The Coach tab is a short daily plan and a set of rules of thumb. It isn't a lecture.
 
-**Daily plan card (each morning, or on demand):**
+**Morning summary card (top of Today each morning, or on demand).** This is the main daily planning moment, all on one card with quick taps. Chat is there if you want it.
+- **Yesterday's leftovers:** every item scheduled yesterday that wasn't checked off. Each one has **✓ Actually did it** (it strikes through with its celebration) / **↻ Re-plan** / **✎ Why not?** The last opens a short text box ("got pulled into a work call", "too tired") that the coach uses to learn your patterns and adjust future plans.
+- **Energy tap:** a one-tap energy check-in (section 9).
+- **Re-plan:** leftovers marked ↻ plus the energy level go to Claude, which proposes where they fit today or later. Tap **Approve** or adjust.
+
+Then the rest of the card shows:
 - **Top 3** must-dos for today (highest scores that fit your free time).
 - **Fit-ins:** suggested slots for tasks in free hours, e.g. "10–11 AM is open: *Call insurance* (S, importance 4)". Tap a suggestion to schedule it.
 - **Pairings:** passive items that fit inside travel or background time.
@@ -218,7 +225,7 @@ Tap the circle on an item, or swipe right on the phone, to complete it.
 - `days/<date>.cardio[]`: type and minutes
 
 **How fitness items appear in the planner:**
-- Habits created during setup: *Creatine 5 g* (daily), *Workout* (following Cavalier's Push → Pull → Legs → Rest cycle, so the planner shows *Push day* or *Rest day*), and optional *Sauna* and *Cardio*.
+- Habits you create (suggested during setup, never pre-filled), e.g. *Creatine 5 g* (daily), *Workout* (following Cavalier's Push → Pull → Legs → Rest cycle, so the planner shows *Push day* or *Rest day*), and optional *Sauna* and *Cardio*.
 - You choose the time for each, e.g. Workout 6–7 AM at the Gym, which also creates travel blocks.
 
 **Sync: the ↻ Refresh button**
@@ -260,19 +267,70 @@ Tap the circle on an item, or swipe right on the phone, to complete it.
 |---|---|---|
 | **1. Core planner** | Items, Today timeline (phone), Week grid (desktop), to-do list with scoring, cloud save | Add, edit and see events and tasks; see ranked to-dos |
 | **2. Feel-good completion** | Strike-through + the 3 celebrations, scaling by size, "Day cleared" | Check things off and enjoy it |
-| **3. Claude quick add** | Chat + dictation → proposals → preview cards | Type or speak a messy list and get a planned day |
+| **3. Claude quick add** | Chat + dictation → clarification chips → proposals → preview cards, stack hours | Type or speak a messy list and get a planned day |
 | **4. Places & travel** | Saved places, routes, auto travel blocks, can't-make-it warnings | See travel time built into your day |
-| **5. Overlap & coach** | Attention levels and lanes, daily plan card, fit-ins, pairings | Get "what should I do and when" |
+| **5. Overlap & coach** | Attention levels and lanes, morning summary card (leftovers, energy, re-plan), fit-ins, pairings | Get "what should I do and when" |
+| **5b. Planning & projects** | Plan button (7 days, deadlines, goals), projects with steps and progress | Turn big goals into scheduled steps |
 | **6. Energy check-ins** | Check-in scale, propose/approve changes, load learning | Say "I'm overwhelmed" and get a lighter day |
 | **7. Cavalier sync** | Fitness habits, sync scheduled task, Refresh button | Log in Cavalier and watch the planner check itself off |
 
 ---
 
-## 14. Open questions
+## 14. Look and feel: paper planner in liturgical colors
 
-1. **Look and feel:** a warm paper-planner style (cream, ink, stamp feel, which suits the ink-stamp celebration), or a style that matches Cavalier's navy and orange so they feel like one family?
-2. **Day bounds:** what hours should the timeline show by default (e.g. 6 AM–11 PM)? What are your usual work hours?
-3. **Week start:** Sunday or Monday?
-4. **Recurring tasks:** besides fitness, are there other regular items to set up on day one (weekly chores, bills, appointments)?
-5. **Notifications:** artifacts can't send phone push notifications on their own. Is an in-app "up next" banner enough for v1?
-6. **Sync timing:** is hourly auto-sync for Cavalier (plus the Refresh button) frequent enough?
+**Base style:** a warm paper planner. Cream paper with a faint dot grid, ink-colored text, a handwritten-style font for strike lines and stamps, and a serif for headings. Cards look like sticky tabs and planner stickers.
+
+**The accent color follows the Catholic liturgical calendar.** The app works out the current season from the date and tints the theme: header ribbon, buttons, today marker, stamp ink, and confetti colors.
+
+| Season / day | Color | Notes |
+|---|---|---|
+| **Advent** (4 Sundays before Christmas → Dec 24) | **Violet** | Current season (Advent began Nov 29, 2026) |
+| Gaudete Sunday (3rd Sunday of Advent, e.g. Dec 13, 2026) | **Rose** | One-day accent |
+| **Christmas** (Dec 25 → Baptism of the Lord) | **White & gold** | |
+| **Ordinary Time** | **Green** | Both stretches |
+| **Lent** (Ash Wednesday → Holy Thursday) | **Violet** (deeper, more muted than Advent) | |
+| Laetare Sunday (4th Sunday of Lent) | **Rose** | |
+| Good Friday, Palm Sunday, Pentecost | **Red** | |
+| **Easter** (Easter Sunday → Pentecost) | **White & gold** | |
+| Major solemnities (e.g. Immaculate Conception, All Saints, Christ the King) | **White & gold** | One-day accent |
+
+- The Easter date is calculated, so Lent, Easter and Pentecost move correctly every year.
+- A small season label in the header (e.g. "Advent · Week 2") opens a short note about the season.
+- In Prefs you can **lock** a color or turn the liturgical theme off.
+- Text always keeps readable contrast. Season colors are used for accents, not body text.
+
+## 15. Decisions from round 2 (app basics)
+
+- **Timeline window:** shows **7 AM–11 PM** by default. You can scroll to see the full 24 hours, and it opens scrolled to the current time.
+- **Week starts Monday.**
+- **No built-in personal data.** Work hours, places, habits and recurring items (including fitness habits) are all entered by you, through setup or chat. The app ships empty, with sensible defaults only for settings.
+- **Notifications:** an in-app "Up next" banner is enough for v1.
+- **Cavalier sync:** hourly automatic sync plus the ↻ Refresh button is enough.
+
+## 16. How you plan (round 3)
+
+| Topic | Your preference | What the app does |
+|---|---|---|
+| Capture | One-offs as they pop up, big brain dumps, scheduled planning sessions | The phone quick-add bar is for one-offs. The chat handles long brain dumps. A **Plan** button starts a planning session |
+| When you plan | Morning of, and on the fly | The morning summary card (section 8), plus the chat anytime. No evening prompts |
+| To-dos on the calendar | **Everything** gets a time, even 5 minutes | No to-do stays unscheduled for long. Small items stack inside an hour block (section 2) |
+| No time given | Follow up to clarify | Clarification cards with tap chips, then proposed slots (section 7) |
+| Unfinished items | Next morning: notify, mark done or re-plan, with an optional text reason | Leftovers section of the morning card (section 8) |
+| Clarifying style | All at once, tap chips | One card per item, all on one screen |
+| Grouping | Category stickers | You create categories, each with an icon and a soft paper color, like planner stickers. Season color stays the accent |
+| Goals | Project → steps → blocks | See below |
+| Editing | Chat, drag, and tap-to-edit | All three are supported everywhere |
+
+### Planning session
+Start it with the **Plan** button (or "let's plan" in chat). It walks through three things:
+1. **Next 7 days:** a week overview showing hours planned vs. free per day, overloaded days flagged (using your learned comfortable load), travel checked, and any unscheduled items placed.
+2. **Upcoming deadlines:** works backward from each due date and proposes **work sessions** for big tasks, e.g. an XL report due Friday becomes 3 one-hour blocks Tue–Thu.
+3. **Goals and projects:** checks each active project's next steps and proposes blocks for them.
+Everything comes out as one proposal you approve, change in parts, or reject.
+
+### Goals and projects
+- **Project** `{ id, title, why?, targetDate?, category, steps: [taskId…], status }`
+- You describe a goal ("redo the backyard by April"). Claude suggests a **breakdown into steps**, each with importance, effort and order. You edit the list, then approve it.
+- Steps become normal tasks, ranked and scheduled like any other, with a sticker showing their project.
+- A project card shows a **progress bar**. Finishing a project plays the biggest celebration (all three combined, plus a "Project complete" stamp).
+- Steps can depend on earlier steps ("buy pavers" before "lay patio"). Claude won't schedule a step before the step it depends on.
