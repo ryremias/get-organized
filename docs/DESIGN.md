@@ -365,7 +365,7 @@ You describe the project in chat ("I want to lose 15 lb by June"), and Claude pr
 ### Steps: break it down over time (progressive breakdown)
 Big projects can't all be planned on day one. The Steps block is built for detail that **grows over time**:
 - Start rough: "Basement → 1. Plan & design, 2. Demo, 3. Framing, 4. Electrical, 5. Drywall, 6. Flooring, 7. Finish."
-- Any step can be **broken down later**. Tap **"Break this down"** and Claude proposes sub-steps, with effort, importance and order, for you to edit and approve.
+- Any step can be **broken down later**, **one layer at a time**: only the part you're about to start gets detail, and the rest stays rough until it's close. Tap **"Break this down"** and Claude proposes sub-steps, with effort, importance and order, for you to edit and approve.
 - **Automatic nudges:** a step that's too big to schedule (larger than L effort, or vague like "Electrical") gets a ✂ marker. When it's coming up soon, the morning card or planning session asks "Want to break down *Electrical* before you start?"
 - **Dependencies:** "Drywall" waits for "Electrical inspection passed". Blocked steps are greyed out with a 🔒 and never scheduled early.
 - **Progress** counts completed leaf steps, weighted by effort, so finishing a 2-day step counts more than a 5-minute one.
@@ -382,7 +382,7 @@ RotationMember {
   lastDone, nextDue (= lastDone + cadence), notes, paused?
 }
 ```
-- **Scheduling:** members who are due soon get call blocks in free slots that match their preferred windows. Calls are spread out, with a daily and weekly **cap** (e.g. max 2 calls a day, 6 a week) so they don't pile up.
+- **Scheduling: Claude proposes, you approve.** In the morning card and in planning sessions, Claude proposes call slots for everyone due soon, matched to each person's preferred windows. Calls are spread out under a daily and weekly **cap that you enter** in the project's settings (no built-in default), so they don't pile up.
 - **Pairs with travel:** a voice call counts as **Passive**, so Claude can place it during a drive or a walk ("Call Grandma during your 25-min drive home?"). Video and visits count as Focus.
 - **Health at a glance:** each person shows 🟢 on track / 🟡 due this week / 🔴 overdue, plus "last talked 12 days ago".
 - **Log the call:** check it off, and you can jot a quick note ("Sam starting new job Mon"). The note shows before your next call with that person, and Claude can suggest a reminder ("Ask how the new job is going").
@@ -394,6 +394,7 @@ RotationMember {
 - **Fields:** metric name, unit, start value, target value, target date, direction (up or down), and optional milestones (e.g. every 5 lb).
 - **Data source:** manual entries (tap "Log value"), or **Cavalier** for weight. The sync task (section 11) also brings over Cavalier's daily weigh-ins and trend weight, so "Lose 15 lb" updates on its own.
 - **Chart:** actual vs. a straight-line goal pace, with an "on track / behind / ahead" label and the needed rate ("−0.6 lb/week to hit June 1").
+- **For a weight goal, the project does all three:** shows progress from Cavalier (weigh-ins and trend), schedules supporting habits on the calendar (workouts, meal prep, grocery runs, walks), and breaks the goal into milestone steps (e.g. *first 5 lb by Feb*). Diet and lifting details stay in Cavalier.
 - Hitting a **milestone** plays a celebration, and hitting the **target** plays the full "Project complete" finale.
 
 ### Data model additions
